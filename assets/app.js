@@ -60,6 +60,9 @@ const U01 = {prestataire: 17, montant: 18};
 // et son prix par mois (31 à 42), visibles seulement quand la case est cochée. Ils remplissent les prestataires, le total
 // payé aujourd'hui et la colonne « Aujourd'hui » du comparatif (service, prestataire, prix).
 const SIT01 = {cases: 5, prestataires: 19, prix: 31, nb: 12};
+// Depuis le 01/12/2026 (notes d'Ilian) : « Ce dont vous avez besoin » propose cinq besoins à cocher (case, texte, et pour « Autre » son titre).
+// Non coché : grisé dans le site, absent du PDF, et les besoins cochés se partagent la place.
+const BESOINS = [{cb: 43, txt: 48}, {cb: 44, txt: 49}, {cb: 45, txt: 50}, {cb: 46, txt: 51}, {cb: 47, txt: 52, titre: 53}];
 // Zones reliées aux informations du panneau (numéro de zone dans la slide → information).
 // Sur la couverture, la numérotation part de 5 (data-u-premier) : 5 est le logo du client. Les zones 0 à 4 étaient les chiffres
 // de Green Cube, devenus du texte fixe repris du catalogue le 06/11/2026 (demande d'Ilian).
@@ -97,6 +100,8 @@ let AUTO = new Map(), AUTOCB = new Map(), CHIFFRES = {};
 let alerteStockage = false;
 const PAGES = [];
 const AJOUTS = [];                // les cases « Ajouter cette solution » de fin de partie
+let COMP_RETIREES = null;         // sous « Le comparatif », les lignes calculées retirées (écran seulement)
+let LIGNE_AUTO = new Map();       // ligne du comparatif (clé de sa première zone) → ligne calculée qu'elle montre
 const page = nom => PAGES.find(p => p.src === GEN && p.nom === nom);
 
 const nouvelId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -111,6 +116,9 @@ function nouvelle() {
     maintenance: '', retirees: {}, valeurs: {}, cases: {}, images: {}, ajouts: {}, fiches: {},
     bundle: {on: false, items: {}, autres: []},    // items : produit → quantité ; autres : matériel hors fiches, sans photo
     ordre: null,                                    // l'ordre des pages quand le commercial en a déplacé
+    // Le comparatif (01/12/2026) : les lignes calculées que le commercial a retirées (« gc:Maintenance », « auj:Wi-Fi (Orange) »…)
+    // et, pour une ligne calculée qu'il a modifiée à la main, la ligne qu'elle remplace (clé de la zone → clé de la ligne).
+    comp: {retires: [], remplace: {}},
   };
 }
 function normaliser(p) {
@@ -121,6 +129,9 @@ function normaliser(p) {
   for (const k of ['retirees', 'valeurs', 'cases', 'images', 'ajouts', 'fiches']) if (!o[k] || typeof o[k] !== 'object') o[k] = {};
   o.bundle = nettoyerBundle(p && p.bundle);
   o.ordre = Array.isArray(o.ordre) ? o.ordre.filter(k => typeof k === 'string') : null;
+  const c = p && p.comp && typeof p.comp === 'object' ? p.comp : {};
+  o.comp = {retires: (Array.isArray(c.retires) ? c.retires : []).filter(k => typeof k === 'string'),
+            remplace: Object.fromEntries(Object.entries(c.remplace && typeof c.remplace === 'object' ? c.remplace : {}).filter(([, v]) => typeof v === 'string'))};
   return o;
 }
 // Un bundle lu dans une propal, dans le navigateur ou dans un fichier : seuls les produits connus et des quantités de 1 à 999.
@@ -199,9 +210,9 @@ function construire() {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     while (w.nextNode()) {
       const n = w.currentNode;
-      if (!/\d/.test(n.nodeValue) || n.parentElement.closest('.champ, [data-image]')) continue;
+      if (!/\d/.test(n.nodeValue) || n.parentElement.closest('.champ, [data-image], .besoin-no')) continue;   // les numéros des besoins (01) se calculent à part
       if (P.produit && n.parentElement.classList.contains('sn')) { P.snFiche = n; continue; }
-      P.textes.push({n, orig: n.nodeValue, lab: !!n.parentElement.closest('.lab, .no, .dans .l b')});
+      P.textes.push({n, orig: n.nodeValue, lab: !!n.parentElement.closest('.lab, .no, .dans .l b, [data-sous-partie] > .ol')});
     }
     planches.append(art);
     PAGES.push(P);
@@ -220,6 +231,19 @@ function construire() {
       + `<label class="ajout-champ ajout-prix"><span>€ HT par mois</span><input type="text" data-ajout-prix inputmode="decimal" maxlength="12" placeholder="Inclus" autocomplete="off"></label>`;
     pages[pages.length - 1].page.after(el);
     AJOUTS.push({m, pt, cle, el});
+  }
+  // Le comparatif (01/12/2026) : une croix devant chaque ligne pour la retirer (écran seulement), et sous la page la liste des lignes
+  // calculées retirées, avec « Rétablir ».
+  const pc = page(NOM_COMPARATIF);
+  if (pc) {
+    for (const u of [...COMP.gc, ...COMP.auj]) {
+      const z = pc.unites.get(u), td = z && z.closest('td');
+      if (!td) continue;
+      td.classList.add('avec-suppr');
+      td.insertAdjacentHTML('afterbegin', `<button type="button" class="suppr-ligne ecran-seul" data-suppr-ligne="${u}" title="Retirer cette ligne du comparatif" aria-label="Retirer cette ligne du comparatif">×</button>`);
+    }
+    COMP_RETIREES = Object.assign(document.createElement('aside'), {className: 'comp-retirees'});
+    pc.page.after(COMP_RETIREES);
   }
   PAGES.filter(P => P.src.type === 'module').forEach(P => {
     const pt = P.src.parties.find(p => p.id === P.partie);
@@ -291,7 +315,8 @@ function numeros(L) {
     if (!N.no[m.cle]) return;
     const sub = {};
     let j = 0;
-    for (const P of L) if (P.src === m && P.visible && P.partie && !(P.partie in sub)) sub[P.partie] = `${N.no[m.cle]}.${++j}`;
+    // Une sous-partie dont toutes les pages sont retirées du PDF ne prend pas de numéro : les suivantes remontent (3.2 devient 3.1).
+    for (const P of L) if (P.src === m && P.visible && !S.retirees[P.cle] && P.partie && !(P.partie in sub)) sub[P.partie] = `${N.no[m.cle]}.${++j}`;
     N[m.cle] = {P: N.no[m.cle], sub};
   });
   return N;
@@ -666,6 +691,8 @@ function calculer() {
   // et le total remplissent « Vos prestataires actuels » et « Ce que vous payez aujourd'hui » ; on peut taper par-dessus.
   const lignes01 = [];
   if (p01) {
+    // « Ce dont vous avez besoin » (01/12/2026) : un besoin dont on a écrit le texte se coche seul ; on peut le décocher.
+    BESOINS.forEach(b => autoCb(p01, b.cb, !!texte(p01.unites.get(b.txt)) || (b.titre != null && !!texte(p01.unites.get(b.titre)))));
     const prests = [];
     let total = 0, chiffre = false;
     for (let k = 0; k < SIT01.nb; k++) {
@@ -756,8 +783,18 @@ function calculer() {
     }
     // Depuis le 12/11/2026 : les prix tapés à côté des cases de (01) passent en premier, une ligne par service avec son prestataire.
     // Au-delà de six lignes, les dernières se regroupent en « Autres services ».
+    // Depuis le 01/12/2026, une ligne modifiée à la main devient celle du commercial : la ligne calculée qu'elle montrait ne revient pas
+    // plus bas ; une ligne retirée (la croix) ne revient pas non plus, sauf avec « Rétablir ».
+    const zc = u => pComp.unites.get(u), tapee = u => Object.prototype.hasOwnProperty.call(S.valeurs, zc(u)._cle);
+    const manuelle = u => tapee(u) || tapee(u + 1);
+    for (const k of Object.keys(S.comp.remplace)) {
+      const u = [...COMP.gc, ...COMP.auj].find(x => zc(x)._cle === k);
+      if (u == null || !manuelle(u)) delete S.comp.remplace[k];
+    }
+    const prises = new Set([...S.comp.retires, ...Object.values(S.comp.remplace)]);
+    const libresG = COMP.gc.filter(u => !manuelle(u)), libresA = COMP.auj.filter(u => !manuelle(u));
     if (lignes01.length) {
-      const n = COMP.auj.length;
+      const n = Math.max(libresA.length, 1);
       gauche = lignes01.length > n
         ? lignes01.slice(0, n - 1).concat([{nom: `Autres services (${lignes01.length - n + 1})`, prix: lignes01.slice(n - 1).reduce((s, l) => s + l.prix, 0)}])
         : lignes01.slice();
@@ -770,8 +807,7 @@ function calculer() {
     droite.push(...lignesOffre);
     // Une ligne tapée à la main garde sa place : le calcul remplit les lignes libres.
     // (« gauche » : ce que le client paie aujourd'hui, à gauche de la page ; « droite » : Green Cube, à droite de la page, sur le noir.)
-    const tapee = u => Object.prototype.hasOwnProperty.call(S.valeurs, pComp.unites.get(u)._cle);
-    const libres = COMP.gc.filter(u => !tapee(u) && !tapee(u + 1)), max = Math.max(libres.length, 1);
+    const libres = libresG, max = Math.max(libres.length, 1);
     // Six lignes au plus : on regroupe en une ligne la solution qui en a le plus, autant de fois qu'il faut, puis le reste passe en « Autres services ».
     while (droite.length > max) {
       const nb = new Map();
@@ -784,8 +820,14 @@ function calculer() {
       droite.splice(i, 0, {m, groupe: true, nom: m.court, prix, aff: prix === 0 && siennes.every(l => l.aff) ? 'Inclus' : null});
     }
     if (droite.length > max) droite = droite.slice(0, max - 1).concat([{nom: 'Autres services', prix: droite.slice(max - 1).reduce((s, l) => s + l.prix, 0)}]);
-    gauche.slice(0, COMP.auj.length).forEach((l, k) => { auto(pComp, COMP.auj[k], l.nom); auto(pComp, COMP.auj[k] + 1, fmt(l.prix)); });
-    droite.slice(0, libres.length).forEach((l, k) => { auto(pComp, libres[k], l.nom); auto(pComp, libres[k] + 1, l.aff || fmt(l.prix)); });
+    LIGNE_AUTO = new Map();
+    const placer = (cote, lignes, cases) => lignes.map(l => Object.assign(l, {cle: cote + ':' + l.nom})).filter(l => !prises.has(l.cle))
+      .slice(0, cases.length).forEach((l, k) => {
+        auto(pComp, cases[k], l.nom); auto(pComp, cases[k] + 1, l.aff || fmt(l.prix));
+        LIGNE_AUTO.set(zc(cases[k])._cle, l.cle);
+      });
+    placer('auj', gauche, libresA);
+    placer('gc', droite, libres);
     // Les totaux suivent ce qui est écrit dans les lignes, calculé ou tapé à la main.
     const somme = lignes => {
       let t = 0, vu = false;
@@ -900,9 +942,12 @@ function afficher() {
     const num = P.el.querySelector('.num');
     if (num) num.textContent = ret ? '' : P.no;
     if (P.liste) majListe(P);
+    if (P.src.type === 'module') majSousParties(P);
     P.unites.forEach(rendreUnite);
   }
   if (derniere) derniere.page.classList.add('derniere');
+  agencer(document.documentElement.classList.contains('export-pdf'));
+  majCompRetirees();
   for (const a of AJOUTS) {
     const vis = partieVisible(a.m, a.pt), v = S.ajouts[a.cle] || {};
     a.el.classList.toggle('hors', !vis);
@@ -920,13 +965,113 @@ const solutionsAjoutees = () => AJOUTS.filter(a => partieVisible(a.m, a.pt) && S
   const v = S.ajouts[a.cle], prix = nombre(v.prix);
   return {m: a.m, nom: (v.nom || '').trim() || a.pt.titre, prix: prix || 0, aff: prix == null ? 'Inclus' : null};
 });
+/* ---------- cases qui retirent un bloc du PDF (01/12/2026, notes d'Ilian) ----------
+   Dans le site, ce qui n'est pas coché reste visible mais grisé, pour pouvoir le cocher. Pour le PDF (et l'impression), agencer(true)
+   cache ces blocs (classe « hors-pdf », display:none sous html.export-pdf) et répartit la place entre ceux qui restent. */
+function agencerBesoins(pdf) {
+  const P = page('(01) Votre situation'), grille = P && $('.besoins', P.el);
+  if (!grille) return;
+  const items = $$('.besoin', grille), cochee = b => coche(b.querySelector('.cb'));
+  const vis = pdf ? items.filter(cochee) : items;
+  $('.besoins-bloc', P.el).classList.toggle('hors-pdf', pdf && !vis.length);
+  let no = 0;
+  for (const b of items) {
+    const on = cochee(b);
+    b.classList.toggle('off', !on);
+    b.classList.toggle('hors-pdf', pdf && !on);
+    b.querySelector('.besoin-no').textContent = on ? String(++no) : '';
+  }
+  // 1 à 3 besoins : une rangée ; 4 : deux rangées de deux ; 5 : trois puis deux, chaque rangée sur toute la largeur.
+  const n = vis.length;
+  grille.style.gridTemplateColumns = `repeat(${n <= 3 ? Math.max(n, 1) : n === 4 ? 2 : 6}, minmax(0, 1fr))`;
+  items.forEach(b => { b.style.gridColumn = 'span 1'; });
+  if (n === 5) vis.forEach((b, i) => { b.style.gridColumn = i < 3 ? 'span 2' : 'span 3'; });
+}
+function agencerOffre(pdf) {
+  const P = page(NOM_OFFRE), cols = P ? $$('.offre-col', P.el) : [];
+  if (!cols.length) return;
+  const retenue = c => coche(c.querySelector('.cb'));
+  const aucune = !cols.some(retenue);                  // rien de retenu : les quatre formules sortent, comme avant
+  for (const c of cols) { c.classList.toggle('off', !retenue(c)); c.classList.toggle('hors-pdf', pdf && !aucune && !retenue(c)); }
+  let premier = true;
+  for (const g of $$('.offre-g', P.el)) {
+    const n = $$('.offre-col', g).filter(c => !c.classList.contains('hors-pdf')).length;
+    g.classList.toggle('hors-pdf', !n);
+    g.style.flexGrow = String(n);
+    g.classList.toggle('sans-fil', !!n && premier);     // pas de filet devant le premier groupe affiché
+    if (n) premier = false;
+    const etq = $(`[data-groupe-etq="${g.dataset.groupe}"]`, P.el);
+    if (etq) etq.classList.toggle('hors-pdf', !n);
+  }
+}
+// Le comparatif : une ligne sans montant (vide ou à 0) ne sort pas dans le PDF ; « Inclus » compte comme un montant.
+function agencerComparatif(pdf) {
+  const P = page(NOM_COMPARATIF);
+  if (!P || !P.unites.size) return;
+  for (const u of [...COMP.gc, ...COMP.auj]) {
+    const a = P.unites.get(u), b = P.unites.get(u + 1), tr = a && a.closest('tr');
+    if (!tr) continue;
+    const nom = texte(a).trim(), px = texte(b).trim(), n = nombre(px);
+    const montant = !!px && n !== 0, contenu = !!(nom || px);
+    tr.classList.toggle('a-contenu', contenu);
+    tr.classList.toggle('sans-montant', contenu && !montant);
+    tr.classList.toggle('hors-pdf', pdf && !montant);
+  }
+  // L'encadré « Vous économisez … » ne sort pas sans économie (pas encore calculée, ou Green Cube plus cher) : il aurait des trous.
+  const eco = P.unites.get(COMP.eco), boite = eco && eco.closest('.ap-cit');
+  if (boite) boite.classList.toggle('hors-pdf', pdf && !(nombre(texte(eco)) > 0));
+}
+function agencer(pdf) { agencerBesoins(pdf); agencerOffre(pdf); agencerComparatif(pdf); }
+function modeExport(on) {
+  document.documentElement.classList.toggle('export-pdf', on);
+  agencer(on);
+}
+// Modifier une ligne calculée du comparatif la rend au commercial : ses deux cases gardent ce qu'elles montrent, la case touchée prend
+// la saisie, et la ligne calculée ne revient pas plus bas.
+const debutLigne = u => { const n = +u.dataset.u; return [...COMP.gc, ...COMP.auj].find(x => x === n || x + 1 === n); };
+function figerLigne(u) {
+  const P = u._page;
+  if (P.src !== GEN || P.nom !== NOM_COMPARATIF) return;
+  const d = debutLigne(u);
+  if (d == null) return;
+  const a = P.unites.get(d), b = P.unites.get(d + 1), cle = LIGNE_AUTO.get(a._cle);
+  if (!cle || [a, b].some(z => Object.prototype.hasOwnProperty.call(S.valeurs, z._cle))) return;
+  for (const z of [a, b]) if (z !== u && AUTO.has(z._cle)) S.valeurs[z._cle] = AUTO.get(z._cle);
+  S.comp.remplace[a._cle] = cle;
+}
+function retirerLigne(d) {
+  const P = page(NOM_COMPARATIF), a = P.unites.get(d), b = P.unites.get(d + 1);
+  const cle = S.comp.remplace[a._cle] || LIGNE_AUTO.get(a._cle);
+  if (cle && !S.comp.retires.includes(cle)) S.comp.retires.push(cle);
+  delete S.valeurs[a._cle]; delete S.valeurs[b._cle]; delete S.comp.remplace[a._cle];
+  changer();
+}
+function majCompRetirees() {
+  if (!COMP_RETIREES) return;
+  const P = page(NOM_COMPARATIF), L = S.comp.retires;
+  COMP_RETIREES.classList.toggle('hors', !L.length || !P.visible);
+  const nom = k => k.replace(/^(gc|auj):/, ''), cote = k => k.startsWith('gc:') ? 'Green Cube' : 'aujourd’hui';
+  const html = L.length ? `<b>Lignes retirées du comparatif</b><span class="cr-note">Elles ne sortent pas dans le PDF.</span><ul>`
+    + L.map((k, i) => `<li><span>${esc(nom(k))} <i>(${cote(k)})</i></span><button type="button" data-retablir="${i}">Rétablir</button></li>`).join('') + '</ul>' : '';
+  if (COMP_RETIREES.innerHTML !== html) COMP_RETIREES.innerHTML = html;
+}
+const partieGardee = (m, pt) => partieVisible(m, pt) && PAGES.some(Q => Q.src === m && Q.partie === pt.id && Q.visible && !S.retirees[Q.cle]);
+// Une liste des sous-parties écrite dans une page (« Une solution complète » du module Réseaux, data-sous-partie dans la source) :
+// leurs numéros suivent la renumérotation, et une sous-partie retirée du PDF quitte la liste (01/12/2026).
+function majSousParties(P) {
+  for (const e of $$('[data-sous-partie]', P.el)) {
+    const pt = P.src.parties.find(p => p.id === e.dataset.sousPartie);
+    e.style.display = !pt || partieGardee(P.src, pt) ? '' : 'none';
+  }
+}
 function majListe(P) {
   const m = P.src, {lignes, cols} = P.liste, gardees = [];
   for (const L of lignes) {
     let id = L.id;
     if (!id) for (const [re, x] of LIENS_MATERIEL[m.cle] || []) if (re.test(L.txt)) { id = x; break; }
     const pt = id && m.parties.find(p => p.id === id);
-    const garder = !pt || partieVisible(m, pt);
+    // Une partie dont toutes les pages sont retirées du PDF (case « Dans le PDF ») quitte aussi la liste.
+    const garder = !pt || partieGardee(m, pt);
     L.e.style.display = garder ? '' : 'none';
     if (garder) gardees.push(L);
   }
@@ -988,13 +1133,21 @@ function remplirInfos() {
   $$('#panneau [data-info]').forEach(i => { if (document.activeElement !== i) i.value = S.infos[i.dataset.info] || ''; });
   $$('#panneau input[name="maintenance"]').forEach(r => { r.checked = r.value === S.maintenance; });
 }
+// Avant le 01/12/2026, (01) avait trois lignes de besoins libres (zones 1 à 3), remplacées par cinq besoins à cocher.
+// Une propal d'avant garde ces textes : « Avant le PDF » les montre pour qu'on les recopie, puis « C'est fait » les efface.
+function anciensBesoins() {
+  const P = page('(01) Votre situation');
+  return P ? [1, 2, 3].map(n => P.cle + '|' + n).filter(k => typeof S.valeurs[k] === 'string' && S.valeurs[k].trim()) : [];
+}
 function verifications() {
+  const anciens = anciensBesoins();
   const imprimees = ordre().filter(P => P.visible && !S.retirees[P.cle]);
   const vides = [], images = [];
   for (const P of imprimees) {
     if (estMateriel(P) || /Avant et après$/.test(P.nom)) continue;
     P.unites.forEach(u => {
-      if (u.classList.contains('champ') && !u.closest('td') && !u.classList.contains('rempli')) vides.push(u);   // les cases des tableaux sont facultatives
+      // Les cases des tableaux sont facultatives ; un texte modifiable a toujours son texte d'origine ; un besoin non coché ne sort pas.
+      if (u.classList.contains('champ') && !u.classList.contains('modif') && !u.closest('td, .besoin.off') && !u.classList.contains('rempli')) vides.push(u);
       if (u.hasAttribute('data-image') && !S.images[u._cle]) images.push(u);
     });
   }
@@ -1017,6 +1170,8 @@ function verifications() {
   const pageSol = page(NOM_SOLUTION);
   if (pageSol.visible && [...pageSol.unites.values()].some(u => u.classList.contains('rempli') || S.images[u._cle])) sol.unshift('page « Notre solution »');
   return [
+    ...(anciens.length ? [{ok: false, fait: 'anciens-besoins', aller: page('(01) Votre situation').unites.get(BESOINS[0].cb),
+      texte: `Besoins tapés avant la mise à jour du site, à recopier dans la bonne case de « Votre situation » : ${anciens.map(k => '« ' + S.valeurs[k].trim() + ' »').join(', ')}`}] : []),
     {ok: !depasse.length, texte: depasse.length ? `${depasse.length} texte${depasse.length > 1 ? 's' : ''} trop long${depasse.length > 1 ? 's' : ''} pour leur place (page ${depasse[0]._page.no})` : 'Tous les textes tiennent dans leur place', aller: depasse[0]},
     {ok: !!S.infos.client, texte: S.infos.client ? 'Client : ' + S.infos.client : 'Le nom du client manque'},
     {ok: !!S.infos.commercial, texte: S.infos.commercial ? 'Commercial : ' + S.infos.commercial : 'Le nom du commercial manque'},
@@ -1025,6 +1180,10 @@ function verifications() {
     {ok: !!S.maintenance, texte: S.maintenance ? (S.maintenance === 'oui' ? 'Avec contrat de maintenance' : 'Sans contrat de maintenance') : 'Maintenance : avec ou sans contrat ?'},
     {ok: !vides.length, texte: vides.length ? `${vides.length} zone${vides.length > 1 ? 's' : ''} de texte encore vide${vides.length > 1 ? 's' : ''}` : 'Toutes les zones de texte sont remplies', aller: vides[0]},
     {ok: !images.length, texte: images.length ? `${images.length} image${images.length > 1 ? 's' : ''} à ajouter (${[...new Set(images.map(u => u.dataset.image.toLowerCase()))].join(', ')})` : 'Toutes les images sont en place', aller: images[0]},
+    ...(imprimees.includes(page('(01) Votre situation')) && BESOINS.every(b => !coche(page('(01) Votre situation').unites.get(b.cb)))
+      ? [{ok: false, texte: 'Aucun besoin coché dans « Votre situation » : la rubrique ne sortira pas', aller: page('(01) Votre situation').unites.get(BESOINS[0].cb)}] : []),
+    ...(imprimees.includes(page(NOM_OFFRE)) && Object.values(OFFRE.retenue).every(u => !coche(page(NOM_OFFRE).unites.get(u)))
+      ? [{ok: false, texte: 'Aucune formule retenue dans « Notre offre » : les quatre sortiront', aller: page(NOM_OFFRE).unites.get(OFFRE.retenue.achat)}] : []),
     {ok: CHIFFRES.eco != null, texte: CHIFFRES.eco != null ? 'Comparatif calculé' : 'Le comparatif n’est pas encore calculé'},
     // Le montant noté en (01) et le total « aujourd’hui » du comparatif doivent raconter la même chose.
     ...(CHIFFRES.actuel != null && CHIFFRES.L != null && Math.abs(CHIFFRES.actuel - CHIFFRES.L) > 0.5
@@ -1074,7 +1233,7 @@ function majPanneau() {
   }).join('');
   $('#p-ordre').hidden = !S.ordre;
   VERIFS = verifications();
-  $('#p-verif').innerHTML = VERIFS.map((v, i) => `<li class="${v.ok ? '' : 'ko'}">${esc(v.texte)}${v.aller ? ` <button type="button" class="btn-lien" data-verif="${i}">voir</button>` : ''}</li>`).join('');
+  $('#p-verif').innerHTML = VERIFS.map((v, i) => `<li class="${v.ok ? '' : 'ko'}">${esc(v.texte)}${v.aller ? ` <button type="button" class="btn-lien" data-verif="${i}">voir</button>` : ''}${v.fait ? ` <button type="button" class="btn-lien" data-action="${v.fait}">C’est fait</button>` : ''}</li>`).join('');
 }
 let VERIFS = [];
 // Bloc 5 : le choix du matériel. Il ne se reconstruit que si la liste change (pas pour une quantité tapée),
@@ -1175,6 +1334,8 @@ function ouvrir(p) {
   majPanneau(N);
   $('#planches').scrollTop = 0;
   $('#etat').textContent = '';
+  const nb = anciensBesoins().length;
+  if (nb) message(`Le site a changé : les besoins de « Votre situation » se cochent maintenant. ${nb > 1 ? `Les ${nb} besoins tapés` : 'Le besoin tapé'} avant sont dans « Avant le PDF », à recopier dans la bonne case.`, false, 10000);
 }
 
 /* ---------- saisie dans les slides ---------- */
@@ -1187,8 +1348,11 @@ function enregistrerValeur(u, brutTexte, fin) {
     else if (vide) S.infos[k] = '';
     else { const iso = isoDepuisFR(t); if (iso) S.infos[k] = iso; else if (fin) message('Date attendue au format JJ/MM/AAAA.', true); }
     remplirInfos();
-  } else if (vide) delete S.valeurs[u._cle];
-  else S.valeurs[u._cle] = t;
+  } else {
+    figerLigne(u);
+    if (vide) delete S.valeurs[u._cle];
+    else S.valeurs[u._cle] = t;
+  }
   changer();
 }
 // La boîte d'un élément en pixels de la slide (1280 × 720), sans l'échelle d'affichage.
@@ -1259,16 +1423,17 @@ function nomFichier() {
 }
 function masquerVides() {
   $$('.slide .vide-impr').forEach(e => e.classList.remove('vide-impr'));
+  // Les textes modifiables (« champ modif », 01/12/2026) sortent toujours : leur texte d'origine compte comme du texte écrit.
   $$('.slide [data-champ]').forEach(c => {
-    const us = $$('.champ[data-u]', c);
+    const us = $$('.champ[data-u]:not(.modif)', c);
     c.classList.toggle('vide-impr', us.length > 0 && us.every(u => !u.classList.contains('rempli')));
   });
   // Une phrase dont un trou n'est pas rempli (« Sous [10] jours… ») sortirait avec un blanc au milieu : on la retire du PDF.
-  $$('.slide .champ[data-u]:not(.rempli)').forEach(u => {
+  $$('.slide .champ[data-u]:not(.rempli):not(.modif)').forEach(u => {
     const b = u.parentElement;
     if (!b || u.closest('td') || b.matches('td, th, [data-champ]') || b.textContent.length > 300) return;
     if ([...b.children].some(e => !e.matches('.champ, br, b, strong, em, i'))) return;
-    const reste = [...b.childNodes].filter(n => n !== u && !(n.classList && n.classList.contains('champ'))).map(n => n.textContent).join('');
+    const reste = [...b.childNodes].filter(n => n !== u && !(n.classList && n.classList.contains('champ') && !n.classList.contains('modif'))).map(n => n.textContent).join('');
     if (!/[A-Za-zÀ-ÿ]/.test(reste)) return;
     b.classList.add('vide-impr');
     // La case posée juste devant la phrase part avec elle.
@@ -1276,7 +1441,7 @@ function masquerVides() {
     if (cb && cb.classList.contains('cb') && (b.parentElement.matches('.coche') || Math.abs(cb.getBoundingClientRect().top - b.getBoundingClientRect().top) < 16)) cb.classList.add('vide-impr');
   });
   // Un montant vide (« [000] € ») ne laisse pas son « € » ou son « % » seul dans le PDF.
-  $$('.slide .champ[data-u]:not(.rempli)').forEach(u => {
+  $$('.slide .champ[data-u]:not(.rempli):not(.modif)').forEach(u => {
     for (const n of [u.previousSibling, u.nextSibling]) {
       if (!n) continue;
       if (n.nodeType === 3 && /^\s*(€|%|M€)\s*$/.test(n.textContent)) {
@@ -1301,6 +1466,7 @@ async function telechargerPDF() {
     imgs.forEach(i => { i.loading = 'eager'; });
     message('Préparation du PDF…', false, 120000);
     await Promise.all(imgs.map(i => i.complete ? null : new Promise(r => { i.addEventListener('load', r, {once: true}); i.addEventListener('error', r, {once: true}); })));
+    modeExport(true);                   // les besoins, formules et lignes non retenus quittent la page, le reste se resserre
     masquerVides();
     const blob = await window.PropalPDF.creer(pages, {
       titre: nomFichier(),
@@ -1319,6 +1485,7 @@ async function telechargerPDF() {
   } catch (e) {
     message('Le PDF n’a pas pu être créé : ' + e.message, true, 12000);
   } finally {
+    modeExport(false);
     pdfEnCours = false;
   }
 }
@@ -1326,11 +1493,12 @@ async function telechargerPDF() {
 let titreAvant = document.title;
 window.addEventListener('beforeprint', () => {
   if (!S) return;
+  modeExport(true);
   masquerVides();
   titreAvant = document.title;
   document.title = nomFichier();
 });
-window.addEventListener('afterprint', () => { document.title = titreAvant; });
+window.addEventListener('afterprint', () => { document.title = titreAvant; if (S) modeExport(false); });
 
 function exporter(p) {
   const prec = S; S = p;
@@ -1425,6 +1593,12 @@ document.addEventListener('click', e => {
   else if (a.action === 'fichier') { if (S) exporter(S); else message('Ouvrez ou créez d’abord une propal.', true); }
   else if (a.action === 'nouvelle') ouvrir(nouvelle());
   else if (a.action === 'ouvrir-fichier') { $('#choix-fichier').value = ''; $('#choix-fichier').click(); }
+  else if (a.action === 'anciens-besoins') {
+    if (!confirm('Les anciens besoins sont recopiés dans les bonnes cases ? Ils seront effacés de cette propal.')) return;
+    for (const k of anciensBesoins()) delete S.valeurs[k];
+    changer();
+    message('Les anciens besoins sont effacés.');
+  }
   else if (a.action === 'ordre-origine') {
     if (!confirm('Remettre toutes les pages dans l’ordre d’origine ?')) return;
     S.ordre = null;
@@ -1436,6 +1610,8 @@ document.addEventListener('click', e => {
   else if (a.deplacer) decaler(t.closest('.page')._P, +a.deplacer, false);
   else if (a.deplacerCle) decaler(PAGES.find(p => p.cle === a.deplacerCle), +a.sens, true);
   else if (a.autreRetirer) { S.bundle.autres = S.bundle.autres.filter(x => x.id !== a.autreRetirer); changer(); }
+  else if (a.supprLigne) { retirerLigne(+a.supprLigne); e.stopPropagation(); }
+  else if (a.retablir) { S.comp.retires.splice(+a.retablir, 1); changer(); }
   else if (a.bundleExporter) { const b = lireBundles().find(x => x.id === a.bundleExporter); if (b) exporterBundle(b); }
   else if (a.bundleSupprimer) {
     const b = lireBundles().find(x => x.id === a.bundleSupprimer);
@@ -1539,7 +1715,8 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('beforeinput', e => {
   const u = e.target;
-  if (!u.matches || !u.matches('.slide .champ[data-u]') || u.textContent.trim() !== u._phTexte) return;
+  // (un texte modifiable se corrige comme un texte normal : sa première frappe n'efface pas tout)
+  if (!u.matches || !u.matches('.slide .champ[data-u]:not(.modif)') || u.textContent.trim() !== u._phTexte) return;
   let t = null;
   if (/^insert(Text|FromPaste|ReplacementText|FromDrop)$/.test(e.inputType)) t = e.data != null ? e.data : (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
   else if (e.inputType.startsWith('delete')) t = '';
@@ -1595,7 +1772,7 @@ document.addEventListener('focusin', e => {
   u._avant = u.textContent;
   u._bon = u.classList.contains('rempli') ? u.textContent : '';
   u._exces = exces(u);
-  if (!u.classList.contains('rempli') || u.classList.contains('auto')) requestAnimationFrame(() => {   // un montant calculé se remplace en tapant par-dessus
+  if (!u.classList.contains('modif') && (!u.classList.contains('rempli') || u.classList.contains('auto'))) requestAnimationFrame(() => {   // un montant calculé se remplace en tapant par-dessus
     if (document.activeElement !== u || u.textContent !== u._avant) return;   // déjà tapé avant l'image suivante : on ne sélectionne pas
     const r = document.createRange(), sel = getSelection();
     r.selectNodeContents(u); sel.removeAllRanges(); sel.addRange(r);

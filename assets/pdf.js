@@ -282,7 +282,7 @@ function degrade(D, h, b) {
 }
 
 /* ---------- lecture d'une slide ---------- */
-const MASQUES = '.champ:not(.rempli), .vide-impr, [data-image]:not(.a-image), .retirer-image, aside.notes, .ecran-seul';
+const MASQUES = '.champ:not(.rempli):not(.modif), .vide-impr, [data-image]:not(.a-image), .retirer-image, aside.notes, .ecran-seul';
 // Pas de fond pour les zones à remplir (à l'écran, elles s'éclairent au survol). Les cases à cocher gardent le leur :
 // en nouvelle charte, une case sur le papier est blanche.
 const SANS_FOND = '.champ, [data-image]';

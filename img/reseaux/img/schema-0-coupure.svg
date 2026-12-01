@@ -1,0 +1,23 @@
+<!-- Schéma « Garantie 0 coupure » (01/12/2026) : la fibre coupée, le secours 4G ou 5G prend le relais jusqu'aux locaux.
+     Pictogrammes Lucide (lucide-static 1.56.0, licence ISC) : globe, building-2, radio-tower, x, check. Textes en HTML dans la slide. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="292" height="200" viewBox="0 0 292 200" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <!-- la fibre, coupée au milieu -->
+  <path d="M68 46H126M166 46H224" stroke="#f1f1ea" stroke-width="3"/>
+  <!-- le relais par le réseau mobile -->
+  <path d="M36 78C36 130 70 156 114 156M178 156C222 156 256 130 256 78" stroke="#b4c946" stroke-width="3" stroke-dasharray="7 6"/>
+  <!-- Internet -->
+  <circle cx="36" cy="46" r="30" stroke="#f1f1ea" stroke-width="2"/>
+  <g transform="translate(22 32) scale(1.1667)" stroke="#f1f1ea" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></g>
+  <!-- vos locaux -->
+  <circle cx="256" cy="46" r="30" stroke="#f1f1ea" stroke-width="2"/>
+  <g transform="translate(242 32) scale(1.1667)" stroke="#f1f1ea" stroke-width="2"><path d="M10 12h4"/><path d="M10 8h4"/><path d="M14 21v-3a2 2 0 0 0-4 0v3"/><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"/><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/></g>
+  <!-- toujours en ligne -->
+  <circle cx="279" cy="21" r="12" fill="#b4c946"/>
+  <g transform="translate(270 12) scale(0.75)" stroke="#010506" stroke-width="3"><path d="M20 6 9 17l-5-5"/></g>
+  <!-- la coupure -->
+  <circle cx="146" cy="46" r="15" stroke="#f1f1ea" stroke-width="2"/>
+  <g transform="translate(137 37) scale(0.75)" stroke="#f1f1ea" stroke-width="3"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></g>
+  <!-- le secours 4G ou 5G -->
+  <circle cx="146" cy="156" r="30" fill="#b4c946"/>
+  <g transform="translate(132 142) scale(1.1667)" stroke="#010506" stroke-width="2"><path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9"/><path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5"/><circle cx="12" cy="9" r="2"/><path d="M16.2 4.8c2 2 2.26 5.11.8 7.47"/><path d="M19.1 1.9a9.96 9.96 0 0 1 0 14.1"/><path d="M9.5 18h5"/><path d="m8 22 4-11 4 11"/></g>
+</svg>

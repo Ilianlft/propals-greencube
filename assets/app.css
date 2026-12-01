@@ -264,11 +264,43 @@ button,input,select{font:inherit;color:inherit}
 .slide .sit-l:not(.actif) .sit-pr,.slide .sit-l:not(.actif) .sit-px{display:none}
 .slide .sit-px:has(.champ:not(.rempli)) .sit-euro{visibility:hidden}
 
+/* Cases qui retirent un bloc du PDF (01/12/2026, notes d’Ilian). Dans le site : non coché = grisé, la case reste nette pour qu’on la voie.
+   Pour le PDF et l’impression, app.js pose html.export-pdf : ces blocs quittent la page et le reste se resserre. */
+.export-pdf .slide .hors-pdf{display:none!important}
+.export-pdf .slide .besoin.off > *,.export-pdf .slide .offre-col.off > *,.export-pdf .slide .offre-col.off .retenue .t,.export-pdf .slide tr.sans-montant td{opacity:1!important}
+.slide .besoin.off > :not(.cb),.slide .offre-col.off > :not(.retenue){opacity:.32}
+.slide .offre-col.off .retenue .t{opacity:.6}
+.slide .besoin > .cb{width:18px;height:18px}
+.slide .besoin.off > .cb{box-shadow:0 0 0 3px rgba(121,141,26,.25)}
+/* Textes modifiables (« champ modif ») : écrits comme un texte normal, soulignés au survol pour montrer qu’on peut les changer. */
+.slide .champ.modif{color:inherit!important;text-decoration:none}
+.slide .champ.modif:hover{box-shadow:none;text-decoration:underline dotted;text-decoration-color:currentColor;text-underline-offset:4px}
+/* Le comparatif : la croix pour retirer une ligne, devant la ligne ; une ligne sans montant est pâlie (elle ne sortira pas). */
+.slide td.avec-suppr{position:relative}
+/* Pour le PDF, la case redevient normale : positionnée, elle serait dessinée après la ligne Total et son filet passerait par-dessus. */
+.export-pdf .slide td.avec-suppr{position:static}
+.export-pdf .slide .suppr-ligne{display:none!important}
+.slide .suppr-ligne{display:none;position:absolute;left:-30px;top:50%;transform:translateY(-50%);width:22px;height:22px;border-radius:50%;border:0;
+  background:var(--blanc);color:var(--noir);font:700 15px/22px Montserrat,sans-serif;padding:0;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.slide tr.a-contenu .suppr-ligne{display:block}
+.slide tr:hover .suppr-ligne{background:var(--cit)}
+.slide tr.sans-montant td{opacity:.45}
+.slide tr.sans-montant td.avec-suppr .suppr-ligne{opacity:1}
+.comp-retirees{width:calc(1280px * var(--k));margin:-14px auto 44px;padding:12px 18px 14px;background:var(--pap);border-left:4px solid var(--cit);font-size:14px}
+.comp-retirees.hors{display:none}
+.comp-retirees b{font-weight:600;color:var(--noir);margin-right:10px}
+.comp-retirees .cr-note{color:var(--gris);font-size:12.5px}
+.comp-retirees ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px 18px}
+.comp-retirees li{display:flex;align-items:center;gap:8px}
+.comp-retirees i{color:var(--gris);font-style:normal;font-size:12.5px}
+.comp-retirees button{border:1.5px solid var(--noir);background:none;border-radius:2px;padding:2px 8px;font-size:12.5px;cursor:pointer}
+.comp-retirees button:hover{background:var(--cit)}
+
 @media print{
   @page{size:1280px 720px;margin:0}
   html,body{background:none!important}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .barre,.panneau,.page-tete,.page-note,.toast,#vue-bibliotheque,.vide-propal,.ajout{display:none!important}
+  .barre,.panneau,.page-tete,.page-note,.toast,#vue-bibliotheque,.vide-propal,.ajout,.comp-retirees{display:none!important}
   .cadre-slide{outline:none!important;animation:none!important}
   #vue-propal{display:block!important;height:auto!important}
   .planches{overflow:visible!important;padding:0!important}
@@ -279,6 +311,6 @@ button,input,select{font:inherit;color:inherit}
   .page.derniere .slide{break-after:auto}
   .slide .champ,.slide .cb,.slide [data-image]{box-shadow:none!important;text-decoration:none!important}
   .slide .champ{background-color:transparent}
-  .slide .champ:not(.rempli),.slide .vide-impr,.slide [data-image]:not(.a-image),.slide .ecran-seul{visibility:hidden!important}
+  .slide .champ:not(.rempli):not(.modif),.slide .vide-impr,.slide [data-image]:not(.a-image),.slide .ecran-seul{visibility:hidden!important}
   .slide .retirer-image{display:none!important}
 }
