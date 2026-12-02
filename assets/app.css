@@ -134,7 +134,22 @@ button,input,select{font:inherit;color:inherit}
 .btn-page:hover:not(:disabled){border-color:var(--noir);background:var(--pap)}
 .btn-page:disabled{opacity:.35;cursor:default}
 .page-garder{margin-left:8px;display:flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+/* Glisser une page par son bandeau (02/12/2026, demande d'Ilian). Poignée : picto grip-vertical de Lucide (licence ISC). */
+#planches .page-tete{cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}
+.page-poignee{display:flex;flex:none;color:#9aa096;margin-right:-6px;transition:color 150ms ease}
+@media (hover:hover) and (pointer:fine){#planches .page-tete:hover .page-poignee{color:var(--noir)}}
+body.glisse-page,body.glisse-page *{cursor:grabbing!important}
+body.glisse-page{user-select:none;-webkit-user-select:none}
+.page.en-glisse{opacity:.35;transition:opacity 150ms ease-out}
+#glisse-repere{position:fixed;left:0;top:0;height:4px;border-radius:2px;background:var(--oli);box-shadow:0 0 0 4px rgba(121,141,26,.18);pointer-events:none;z-index:60;transition:transform 120ms cubic-bezier(.23,1,.32,1)}
+#glisse-etiquette{position:fixed;left:0;top:0;z-index:61;pointer-events:none;max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--noir);color:#fff;font-size:12.5px;font-weight:600;padding:6px 12px;border-radius:14px;box-shadow:0 10px 24px hsla(0,0%,0%,.2)}
+.page.posee .cadre-slide{animation:posee .9s cubic-bezier(.23,1,.32,1)}
+@keyframes posee{from{outline:5px solid var(--cit);outline-offset:6px}to{outline:5px solid rgba(180,201,70,0);outline-offset:6px}}
+@media (prefers-reduced-motion:reduce){#glisse-repere{transition:none}.page.posee .cadre-slide{animation:none}}
 .page-garder input{accent-color:var(--noir);margin:0}
+/* Option d'une page (02/12/2026) : elle se coche ici, hors de la slide, et part dans le récapitulatif. */
+.page-option{margin-left:8px;display:flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;flex:none;font-weight:600;color:var(--noir);background:var(--cit);border-radius:12px;padding:2px 10px 2px 8px}
+.page-option input{accent-color:var(--noir);margin:0}
 .cadre-slide{position:relative;width:calc(1280px * var(--k));height:calc(720px * var(--k));overflow:hidden;background:var(--pap);
   box-shadow:0 1px 2px rgba(1,5,6,.12),0 14px 28px -18px rgba(1,5,6,.45)}
 .cadre-slide>.slide{position:absolute;left:0;top:0;margin:0;transform:scale(var(--k));transform-origin:0 0}
@@ -210,6 +225,11 @@ button,input,select{font:inherit;color:inherit}
 .slide .mp-nom-c{font-family:"Montserrat ExtraBold";font-size:15px;line-height:1.25;color:var(--vp)}
 .slide .mp-sert-c{margin-top:2px;font-family:"Montserrat";font-size:12px;line-height:1.35;color:var(--gris)}
 .slide .mp-vide{display:flex;align-items:center;justify-content:center;padding:40px;border:2px dashed #9fa69c;text-align:center;font-family:"Montserrat";font-size:18px;line-height:1.5;color:var(--gris)}
+/* Page « Récapitulatif » (02/12/2026) : deux tableaux côte à côte, un groupe par solution et par partie. */
+.slide table.recap-tb{table-layout:fixed}
+.slide table.recap-tb td{height:28px;white-space:nowrap;overflow:hidden}
+.slide table.recap-tb tr.rc-g td{height:30px;padding-top:8px;vertical-align:bottom;font-family:"Sofia Sans Condensed ExtraBold";font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--oli);border-bottom:1.5px solid var(--oli)}
+.slide table.recap-tb tr.total td{height:40px}
 
 /* ---------- bibliothèque ---------- */
 #vue-bibliotheque{background:var(--pap);min-height:calc(100vh - 60px)}
@@ -272,6 +292,13 @@ button,input,select{font:inherit;color:inherit}
 .slide .offre-col.off .retenue .t{opacity:.6}
 .slide .besoin > .cb{width:18px;height:18px}
 .slide .besoin.off > .cb{box-shadow:0 0 0 3px rgba(121,141,26,.25)}
+/* (01) Besoins, depuis le 02/12/2026 : on coche d'abord, puis on écrit. Non coché, le besoin ne montre que son nom ; un clic dessus le coche et ouvre sa zone de texte. */
+.slide .besoin.off{cursor:pointer}
+.slide .besoin.off .champ{pointer-events:none}
+.slide .besoin.off > .besoin-t{opacity:.6;transition:opacity 150ms ease}
+.slide .besoin.off > .besoin-txt{opacity:1;visibility:hidden}
+.slide .besoin.off > .besoin-txt::before{content:"Cocher pour décrire";visibility:visible;font-size:15px;color:#7d867b}
+@media (hover:hover) and (pointer:fine){.slide .besoin.off:hover > .besoin-t{opacity:1}.slide .besoin.off:hover > .cb{box-shadow:0 0 0 3px rgba(121,141,26,.55)}}
 /* Textes modifiables (« champ modif ») : écrits comme un texte normal, soulignés au survol pour montrer qu’on peut les changer. */
 .slide .champ.modif{color:inherit!important;text-decoration:none}
 .slide .champ.modif:hover{box-shadow:none;text-decoration:underline dotted;text-decoration-color:currentColor;text-underline-offset:4px}

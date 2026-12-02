@@ -44,6 +44,15 @@ const COUPURE = GEN.slides.findIndex(s => /^\(03\)/.test(s.nom));        // les 
 // (10 et non 12 depuis le 04/11/2026 : en nouvelle charte, six lignes par colonne étaient trop serrées).
 const BUNDLE = {cle: 'bundle', type: 'bundle', titre: 'Matériel proposé', court: 'Matériel proposé'};
 const PAR_PAGE = 10, NB_PAGES_BUNDLE = 6, MAX_AUTRES = 20;
+// La page « Récapitulatif » (02/12/2026, Ilian : « à chaque fois que je coche quelque chose, je veux qu'à la fin de chaque propal,
+// il y ait une page constante d'un récapitulatif […] un tableau qui récapitule ce qu'on prend »). Toujours après le comparatif.
+// Elle se remplit seule avec ce qui est coché dans les pages gardées pour le PDF : cases des pages, matériel et quantités,
+// options du bandeau des pages (data-option), matériel proposé, fiches, solutions ajoutées au comparatif, formules retenues.
+// Deux colonnes par page ; au-delà, des pages « (suite) ».
+const RECAP = {cle: 'recap', type: 'recap', titre: 'Récapitulatif', court: 'Récapitulatif'};
+const NB_PAGES_RECAP = 4;
+const NOTE_RECAP = 'Cette page se remplit toute seule et sort toujours en fin de propal. Tout ce qui est coché dans la propal y arrive : les cases des pages (câblage, types de caméras, démarches…), le matériel de « Le matériel proposé » avec ses quantités, les options cochées dans le bandeau au-dessus d’une page (« Ajouter au récapitulatif »), le matériel du bloc 5, les fiches produits, les solutions ajoutées au comparatif et les formules retenues dans « Notre offre ». Une page retirée du PDF n’y compte pas. Rien de coché : la page ne sort pas dans le PDF.';
+let RECAP_PAGES = [[[], []]], RECAP_PRIX = false, RECAP_NB = 0;
 // Le matériel ajouté à la main n'a pas de photo : un picto Lucide « package » (licence ISC), en noir sur l'aplat citron.
 const PICTO_COLIS = 'data:image/png;base64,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';
 const PRODUITS = new Set(FICHES ? FICHES.slides.map(s => s.data.produit).filter(Boolean) : []);
@@ -114,6 +123,7 @@ function nouvelle() {
     infos: {client: '', projet: '', reference: '', date: isoDate(auj), validite: isoDate(fin), commercial: '', fonction: '', tel: '', email: ''},
     modules: Object.fromEntries(MODULES.map(m => [m.cle, {on: false, parties: {}}])),
     maintenance: '', retirees: {}, valeurs: {}, cases: {}, images: {}, ajouts: {}, fiches: {},
+    options: {},                                    // les options cochées dans le bandeau d'une page (clé de la page → true), 02/12/2026
     bundle: {on: false, items: {}, autres: []},    // items : produit → quantité ; autres : matériel hors fiches, sans photo
     ordre: null,                                    // l'ordre des pages quand le commercial en a déplacé
     // Le comparatif (01/12/2026) : les lignes calculées que le commercial a retirées (« gc:Maintenance », « auj:Wi-Fi (Orange) »…)
@@ -126,7 +136,7 @@ function normaliser(p) {
   const o = Object.assign(n, p || {});
   o.infos = Object.assign(nouvelle().infos, (p && p.infos) || {});
   o.modules = Object.assign(nouvelle().modules, (p && p.modules) || {});
-  for (const k of ['retirees', 'valeurs', 'cases', 'images', 'ajouts', 'fiches']) if (!o[k] || typeof o[k] !== 'object') o[k] = {};
+  for (const k of ['retirees', 'valeurs', 'cases', 'images', 'ajouts', 'fiches', 'defauts', 'options']) if (!o[k] || typeof o[k] !== 'object') o[k] = {};
   o.bundle = nettoyerBundle(p && p.bundle);
   o.ordre = Array.isArray(o.ordre) ? o.ordre.filter(k => typeof k === 'string') : null;
   const c = p && p.comp && typeof p.comp === 'object' ? p.comp : {};
@@ -154,6 +164,8 @@ function construire() {
     ...Array.from({length: NB_PAGES_BUNDLE}, (x, i) => [BUNDLE, {nom: i ? 'Matériel proposé (suite)' : 'Matériel proposé', classes: 'slide', data: {}, html: ''}]),
     ...(FICHES ? FICHES.slides.map(s => [FICHES, s]) : []),
     ...GEN.slides.slice(COUPURE).map(s => [GEN, s]),
+    // Le récapitulatif, dessiné par rendreRecap() selon ce qui est coché.
+    ...Array.from({length: NB_PAGES_RECAP}, (x, i) => [RECAP, {nom: i ? 'Récapitulatif (suite)' : 'Récapitulatif', classes: 'slide', data: {}, html: '', note: i ? '' : NOTE_RECAP}]),
   ];
   const vus = new Set(), planches = $('#planches');
   for (const [src, s] of ordre) {
@@ -166,8 +178,11 @@ function construire() {
     art.dataset.src = src.cle;                 // les styles propres à la source ne valent que sous cette page (outils/assembler.js)
     // Les attributs data-* de la slide source (data-liste, data-dos…) : des règles de style s'y accrochent.
     const attrs = Object.entries(s.data || {}).map(([k, v]) => ` data-${k.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}="${esc(v)}"`).join('');
-    art.innerHTML = `<div class="page-tete"><span class="page-no"></span><span class="page-nom"></span><span class="page-partie"></span><span class="page-marque">Ajoutée</span>`
+    // La poignée : picto « grip-vertical » de Lucide (licence ISC). Tout le bandeau sert à glisser la page (voir « Glisser une page »).
+    art.innerHTML = `<div class="page-tete" title="Glisser pour déplacer la page"><span class="page-poignee" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/></svg></span><span class="page-no"></span><span class="page-nom"></span><span class="page-partie"></span><span class="page-marque">Ajoutée</span>`
       + `<span class="page-deplacer"><button type="button" class="btn-page" data-deplacer="-1">Monter</button><button type="button" class="btn-page" data-deplacer="1">Descendre</button></span>`
+      // Une option de la page (reconnaissance faciale, QR code…) se coche ici, hors de la slide, et part dans le récapitulatif.
+      + (s.data && s.data.option ? `<label class="page-option" title="L’option « ${esc(s.data.option)} » arrive dans la page « Récapitulatif », à la fin de la propal"><input type="checkbox" data-recap-option> Ajouter au récapitulatif</label>` : '')
       + `<label class="page-garder"><input type="checkbox" checked> Dans le PDF</label></div>`
       + `<div class="cadre-slide"><section class="${esc(s.classes)}"${attrs}>${s.html.replace(/<img\b/g, '<img loading="lazy" decoding="async"')}</section></div>`
       + (s.note ? `<details class="page-note"><summary>Note pour le commercial</summary><p>${esc(noteCourte(s.note))}</p></details>` : '');
@@ -176,6 +191,8 @@ function construire() {
     art._P = P;
     if (src === FICHES) P.produit = s.data.produit || null;
     if (src === BUNDLE) { P.bundle = PAGES.filter(x => x.src === BUNDLE).length; el._page = P; }
+    if (src === RECAP) { P.recap = PAGES.filter(x => x.src === RECAP).length; el._page = P; }
+    if (s.data && s.data.option) P.option = s.data.option;
     if (src.type === 'module') {
       const r = s.nom.match(/^\((3\.\d)\)/);
       P.partie = r ? r[1] : null;
@@ -283,6 +300,7 @@ function pageVisible(P) {
   if (estPageSolution(P)) return pageSolutionAffichee();
   if (P.src === FICHES) return !!P.produit && !!S.fiches[P.produit];     // pas de page d'ouverture : la propal reste courte
   if (P.src === BUNDLE) return S.bundle.on && P.bundle < pagesBundle(elementsBundle().length);
+  if (P.src === RECAP) return P.recap < RECAP_PAGES.length;                 // la première page est toujours là
   if (P.src.type !== 'module') return true;
   const m = P.src;
   if (!etatModule(m).on) return false;
@@ -298,6 +316,7 @@ function partieNumerotee(P) {
   if (P.src === GEN) return PARTIES_GEN[P.nom] || null;
   if (P.src === FICHES) return P.produit ? 'fiche:' + P.produit : null;
   if (P.src === BUNDLE) return 'bundle';
+  if (P.src === RECAP) return 'recap';
   return P.src.type === 'module' ? P.src.cle : null;
 }
 // Les numéros suivent l'ordre des pages, déplacées ou non : (01) pour la première partie, et ainsi de suite.
@@ -361,18 +380,23 @@ function ordre() {
   PAGES.forEach((P, i) => { if (!vus.has(P)) { vus.add(P); L.splice(i ? L.indexOf(PAGES[i - 1]) + 1 : 0, 0, P); } });
   return coller(L);
 }
-// Les pages « Matériel proposé (suite) » restent collées à la première : elles bougent en bloc.
+// Les pages « Matériel proposé (suite) » et « Récapitulatif (suite) » restent collées à la première : elles bougent en bloc.
+const enBloc = P => P.src === BUNDLE || P.src === RECAP;
+const rangBloc = P => P.src === BUNDLE ? P.bundle : P.recap;
 function coller(L) {
-  const suites = L.filter(P => P.src === BUNDLE && P.bundle);
-  if (!suites.length) return L;
-  const R = L.filter(P => !(P.src === BUNDLE && P.bundle));
-  R.splice(R.findIndex(P => P.src === BUNDLE) + 1, 0, ...suites.sort((a, b) => a.bundle - b.bundle));
-  return R;
+  for (const src of [BUNDLE, RECAP]) {
+    const suite = P => P.src === src && rangBloc(P);
+    const suites = L.filter(suite);
+    if (!suites.length) continue;
+    L = L.filter(P => !suite(P));
+    L.splice(L.findIndex(P => P.src === src) + 1, 0, ...suites.sort((a, b) => rangBloc(a) - rangBloc(b)));
+  }
+  return L;
 }
-const blocDe = (P, vis) => P.src === BUNDLE ? vis.filter(x => x.src === BUNDLE) : [P];
+const blocDe = (P, vis) => enBloc(P) ? vis.filter(x => x.src === P.src) : [P];
 function deplacer(P, cible, apres) {
-  if (P && P.src === BUNDLE) P = PAGES.find(x => x.src === BUNDLE);
-  if (cible && cible.src === BUNDLE && !apres) cible = PAGES.find(x => x.src === BUNDLE);
+  if (P && enBloc(P)) P = PAGES.find(x => x.src === P.src);
+  if (cible && enBloc(cible) && !apres) cible = PAGES.find(x => x.src === cible.src);
   if (!P || !cible || P === cible) return;
   const L = ordre().filter(x => x !== P);
   L.splice(L.indexOf(cible) + (apres ? 1 : 0), 0, P);
@@ -852,6 +876,152 @@ function calculer() {
       Object.assign(CHIFFRES, {eco, ans});
     }
   }
+  // Le récapitulatif, en dernier : il reprend les quantités et les prix calculés plus haut.
+  const groupes = groupesRecap();
+  RECAP_NB = groupes.reduce((n, g) => n + g.items.length, 0);
+  RECAP_PRIX = groupes.some(g => g.items.some(it => it.prix)) || !!groupes.total;
+  RECAP_PAGES = paginerRecap(groupes);
+}
+
+/* ---------- page « Récapitulatif » (02/12/2026) ---------- */
+// Le nom d'une case dans le récapitulatif : son attribut data-recap (« - » : la case n'y va pas), sinon le texte à côté de la case,
+// sinon, quand ce texte ne dit rien seul (« Proposée », « Retenu »…), le titre de son bloc.
+const propre = t => String(t || '').replace(/\s+/g, ' ').trim();
+const MOTS_SEULS = /^(proposée?s?|retenue?s?|option retenue|compris dans l’offre|oui|non)$/i;
+const BLOC_CASE = '.it, .cv, .tc, .dem, tr';
+function nomCase(cb) {
+  if (cb.dataset.recap) return cb.dataset.recap === '-' ? '' : cb.dataset.recap;
+  const l = cb.parentElement && cb.parentElement.matches('.coche') ? propre(cb.parentElement.textContent) : '';
+  if (l && !MOTS_SEULS.test(l)) return sansRenvoi(l);
+  const b = cb.closest(BLOC_CASE), titre = b && (b.querySelector('.T5, .T4') || (b.matches('tr') && b.cells[1]));
+  return titre ? sansRenvoi(propre(titre.textContent)) : l;
+}
+// La quantité tapée dans le bloc d'une case (« Prises », « Qté », « Écrans »…), s'il y en a une.
+function qteBloc(b) {
+  const z = b && b.querySelector('.qte .champ[data-u], .choix [data-champ] .champ[data-u]');
+  const n = z ? nombre(texte(z)) : null;
+  return n != null && n > 0 ? fmt(n) : '';
+}
+const prixMois = n => n == null ? '' : n === 0 ? 'Inclus' : fmt(n) + NB + '€' + NB + '/' + NB + 'mois';
+// Les groupes du récapitulatif : une solution et sa partie (« Sécurité · Alarme »), dans l'ordre des modules et des parties,
+// puis le matériel proposé, les fiches produits et « Votre offre ». Seules comptent les pages affichées et gardées pour le PDF.
+function groupesRecap() {
+  const imprimee = P => pageVisible(P) && !S.retirees[P.cle];
+  const G = new Map();
+  const groupe = (cle, nom, rang) => { if (!G.has(cle)) G.set(cle, {nom, rang, items: []}); return G.get(cle).items; };
+  const deModule = (m, id) => {
+    const pt = id && m.parties.find(p => p.id === id);
+    return groupe(m.cle + '|' + (pt ? pt.id : ''), m.court + (pt ? ' · ' + pt.titre : ''), MODULES.indexOf(m) * 100 + (pt ? m.parties.indexOf(pt) + 1 : 0));
+  };
+  // Une solution ajoutée au comparatif en fin de partie : en tête de sa partie, avec son prix par mois.
+  for (const a of AJOUTS) {
+    const v = S.ajouts[a.cle];
+    if (!v || !v.on || !partieVisible(a.m, a.pt)) continue;
+    const n = nombre(v.prix);
+    deModule(a.m, a.pt.id).push({nom: propre(v.nom) || a.pt.titre, qte: '', prix: n == null ? 'Inclus' : prixMois(n)});
+  }
+  for (const P of ordre()) {
+    if (P.src.type !== 'module' || !imprimee(P) || /Avant et après$/.test(P.nom)) continue;
+    // Une page hors des sous-parties (« Les démarches, on s'en occupe ») forme son groupe : « Sécurité · Les démarches ».
+    const L = P.materielDe || P.partie ? deModule(P.src, P.materielDe || P.partie)
+      : groupe(P.cle, P.src.court + ' · ' + sansNumero(P.nom).split(',')[0], MODULES.indexOf(P.src) * 100);
+    if (estMateriel(P)) {
+      if (P.s.data.grille === 'parc') continue;                     // « Ce que vous avez déjà » : la situation actuelle, pas l'offre
+      for (const l of lignesMateriel(P)) L.push({nom: l.nom, qte: nombre(l.qte) ? fmt(nombre(l.qte)) : '', prix: l.prix ? l.prix + (/€/.test(l.prix) ? '' : NB + '€') : ''});
+      continue;
+    }
+    if (P.option && S.options[P.cle]) L.push({nom: P.option, qte: ''});
+    for (const cb of $$('.cb[data-u]', P.el)) {
+      if (!coche(cb)) continue;
+      const nom = nomCase(cb);
+      if (nom) L.push({nom, qte: qteBloc(cb.closest(BLOC_CASE))});
+    }
+    // Une quantité tapée sans case à côté (la platine de rue, le moniteur intérieur…) compte aussi.
+    for (const q of $$('.qte', P.el)) {
+      const b = q.closest(BLOC_CASE);
+      if (!b || b.querySelector('.cb')) continue;
+      const titre = b.querySelector('.T5, .T4'), qte = qteBloc(b);
+      if (titre && qte) L.push({nom: sansRenvoi(propre(titre.textContent)), qte});
+    }
+  }
+  const pb = PAGES.find(P => P.src === BUNDLE);
+  if (S.bundle.on && !S.retirees[pb.cle]) {
+    const L = groupe('bundle', 'Matériel proposé', 10000);
+    for (const it of elementsBundle()) L.push({nom: it.nom + (it.modele ? ' ' + it.modele : ''), qte: fmt(it.qte)});
+  }
+  const dansBundle = new Set(S.bundle.on ? Object.keys(S.bundle.items) : []);
+  for (const P of PAGES) if (P.produit && S.fiches[P.produit] && !dansBundle.has(P.produit) && !S.retirees[P.cle])
+    groupe('fiches', 'Produits présentés', 10001).push({nom: P.s.data.nom || sansNumero(P.nom), qte: ''});
+  const pOffre = page(NOM_OFFRE);
+  if (pOffre && !S.retirees[pOffre.cle]) {
+    const prix = k => nombre(texte(pOffre.unites.get(OFFRE.prix[k]))), retenu = k => coche(pOffre.unites.get(OFFRE.retenue[k]));
+    const L = groupe('offre', 'Votre offre', 10002);
+    if (retenu('achat')) L.push({nom: 'Achat du matériel', qte: '', prix: prix('achat') != null ? fmt(prix('achat')) + NB + '€' : ''});
+    if (retenu('location')) L.push({nom: 'Location du matériel', qte: '', prix: prixMois(prix('location'))});
+    if (retenu('abonnements')) L.push({nom: 'Abonnements', qte: '', prix: prixMois(prix('abonnements'))});
+    if (retenu('maintenance')) L.push({nom: 'Contrat de maintenance', qte: '', prix: prixMois(prix('maintenance'))});
+  }
+  const res = [...G.values()].filter(g => g.items.length).sort((a, b) => a.rang - b.rang);
+  // Le total par mois : celui du comparatif, côté Green Cube, quand le comparatif sort dans le PDF.
+  const pComp = page(NOM_COMPARATIF);
+  if (res.length && pComp && !S.retirees[pComp.cle] && CHIFFRES.R != null) res.total = {nom: 'Total par mois', prix: fmt(CHIFFRES.R) + NB + '€'};
+  return res;
+}
+// Deux colonnes par page, remplies à la hauteur : sous l'en-tête du tableau, RECAP_H px pour une ligne (28 px), le nom d'un groupe (30 px)
+// et le total (40 px). Le nom d'un groupe ne reste pas seul en bas d'une colonne ; un groupe coupé reprend son nom, suivi de
+// « (suite) », en haut de la colonne suivante.
+const RECAP_H = 410, H_LIGNE = 28, H_GROUPE = 30, H_TOTAL = 40;
+function paginerRecap(groupes) {
+  const pages = [];
+  let cols = [], col = [], h = 0;
+  const fermer = () => { cols.push(col); col = []; h = 0; if (cols.length === 2) { pages.push(cols); cols = []; } };
+  const poser = (l, haut) => { col.push(l); h += haut; };
+  for (const g of groupes) g.items.forEach((it, i) => {
+    if (i === 0 && col.length && h + H_GROUPE + H_LIGNE > RECAP_H) fermer();
+    else if (i > 0 && h + H_LIGNE > RECAP_H) fermer();
+    if (i === 0 || !col.length) poser({g: g.nom + (i ? ' (suite)' : '')}, H_GROUPE);
+    poser(it, H_LIGNE);
+  });
+  if (groupes.total) { if (h + H_TOTAL > RECAP_H) fermer(); poser({total: groupes.total}, H_TOTAL); }
+  if (col.length) fermer();
+  if (cols.length) { cols.push([]); pages.push(cols); }
+  if (pages.length > NB_PAGES_RECAP) {                 // plus de 110 lignes : la dernière dit ce qui ne tient pas
+    const reste = pages.slice(NB_PAGES_RECAP).flat(2).filter(l => l.nom).length, der = pages[NB_PAGES_RECAP - 1][1];
+    der.splice(der.length - 1, 1, {nom: `… et ${reste} autre${reste > 1 ? 's' : ''} élément${reste > 1 ? 's' : ''}`, qte: ''});
+    pages.length = NB_PAGES_RECAP;
+  }
+  return pages.length ? pages : [[[], []]];
+}
+// Un nom trop long pour sa colonne est coupé au dernier mot qui tient, avec « … » (mesuré avec la police des tableaux).
+function couper(t, larg, police) {
+  if (!document.fonts.check(police)) return t.length > 44 ? t.slice(0, 43).trim() + '…' : t;
+  REGLE.font = police;
+  if (REGLE.measureText(t).width <= larg) return t;
+  let s = t;
+  while (s.length > 1 && REGLE.measureText(s + '…').width > larg) s = s.slice(0, s.lastIndexOf(' ') > 0 ? s.lastIndexOf(' ') : s.length - 1);
+  return s.trim() + '…';
+}
+const RX = 96, RW = 524, RG = 40, RY = 200, RQ = 56, RP = 132, POLICE_RECAP = '13px Montserrat';
+function tableRecap(lignes, x) {
+  const p = RECAP_PRIX, nbCols = p ? 3 : 2, larg = RW - RQ - (p ? RP : 0) - 10;
+  return `<table class="tb recap-tb" style="left:${x}px;top:${RY}px;width:${RW}px"><colgroup><col><col style="width:${RQ}px">${p ? `<col style="width:${RP}px">` : ''}</colgroup>`
+    + `<thead><tr><th>Ce que vous prenez</th><th class="d">Qté</th>${p ? '<th class="d">Prix HT</th>' : ''}</tr></thead><tbody>`
+    + lignes.map(l => l.g != null ? `<tr class="rc-g"><td colspan="${nbCols}">${esc(l.g)}</td></tr>`
+      : l.total ? `<tr class="total"><td colspan="2">${esc(l.total.nom)}</td>${p ? `<td class="d">${esc(l.total.prix)}</td>` : ''}</tr>`
+      : `<tr><td>${esc(couper(l.nom, larg, POLICE_RECAP))}</td><td class="d">${esc(l.qte || '')}</td>${p ? `<td class="d">${esc(l.prix || '')}</td>` : ''}</tr>`).join('')
+    + '</tbody></table>';
+}
+function rendreRecap(P, N) {
+  const cols = RECAP_PAGES[P.recap] || [[], []];
+  const no = N.no.recap ? `<span class="no t">${pad(N.no.recap)}</span>` : '';
+  const sig = JSON.stringify([no, cols, RECAP_PRIX, document.fonts.check(POLICE_RECAP)]);
+  if (P.sig === sig) return;
+  P.sig = sig;
+  let h = `<div class="tete">${no}<span class="T3 t">Votre <span class="ol">récapitulatif</span>${P.recap ? ' <span class="ol">(suite)</span>' : ''}</span></div>`
+    + (P.recap ? '' : `<div class="ab chapo t" style="left:96px;top:146px;width:900px">Tout ce que comprend cette proposition, en un seul tableau.</div>`);
+  if (!cols[0].length) h += `<div class="ab ecran-seul mp-vide" style="left:${RX}px;top:${RY}px;width:${RW * 2 + RG}px;height:440px"><div><b>Rien n’est coché pour l’instant.</b><br>Tout ce que vous cochez dans la propal arrive ici&nbsp;: le matériel et ses quantités, les options (bouton « Ajouter au récapitulatif » au-dessus d’une page), le câblage, les formules retenues dans « Notre offre ». Ce cadre ne sort pas dans le PDF.</div></div>`;
+  else h += cols.map((c, i) => c.length ? tableRecap(c, RX + i * (RW + RG)) : '').join('');
+  P.el.innerHTML = h + '<div class="dos t"><span>Proposition commerciale</span><i></i><span class="b">Green Cube Technologies</span></div><div class="num t"></div>';
 }
 
 function rendreUnite(u) {
@@ -926,6 +1096,8 @@ function afficher() {
     P.page.classList.remove('derniere');
     if (!P.visible) continue;
     if (P.src === BUNDLE) rendreBundle(P, N);
+    if (P.src === RECAP) rendreRecap(P, N);
+    if (P.option) P.page.querySelector('[data-recap-option]').checked = !!S.options[P.cle];
     for (const t of P.textes) { const v = renum(P.src, t.orig, N, t.lab); if (t.n.nodeValue !== v) t.n.nodeValue = v; }
     P.nomAffiche = renum(P.src, P.nom, N, false);
     P.no = ret ? null : ++no;
@@ -1177,6 +1349,7 @@ function verifications() {
     {ok: !!S.infos.commercial, texte: S.infos.commercial ? 'Commercial : ' + S.infos.commercial : 'Le nom du commercial manque'},
     {ok: sol.length > 0, texte: sol.length ? 'Solutions : ' + sol.join(', ') : 'Aucune solution : cochez-en une ou remplissez « Notre solution »'},
     ...(S.bundle.on && !nbBundle ? [{ok: false, texte: 'La page « Matériel proposé » est vide : choisissez le matériel dans le bloc 5', aller: PAGES.find(P => P.src === BUNDLE).el}] : []),
+    {ok: RECAP_NB > 0, texte: RECAP_NB ? `Récapitulatif : ${RECAP_NB} élément${RECAP_NB > 1 ? 's' : ''}` : 'Le récapitulatif est vide : rien n’est coché dans la propal (il ne sortira pas)', aller: PAGES.find(P => P.src === RECAP).el},
     {ok: !!S.maintenance, texte: S.maintenance ? (S.maintenance === 'oui' ? 'Avec contrat de maintenance' : 'Sans contrat de maintenance') : 'Maintenance : avec ou sans contrat ?'},
     {ok: !vides.length, texte: vides.length ? `${vides.length} zone${vides.length > 1 ? 's' : ''} de texte encore vide${vides.length > 1 ? 's' : ''}` : 'Toutes les zones de texte sont remplies', aller: vides[0]},
     {ok: !images.length, texte: images.length ? `${images.length} image${images.length > 1 ? 's' : ''} à ajouter (${[...new Set(images.map(u => u.dataset.image.toLowerCase()))].join(', ')})` : 'Toutes les images sont en place', aller: images[0]},
@@ -1324,6 +1497,9 @@ function signaler(avant, quoi) {
 function ouvrir(p) {
   $$('.page.ajoutee').forEach(e => e.classList.remove('ajoutee'));
   S = normaliser(p);
+  // Pages retirées par défaut (data-defaut="retiree" dans la source ; depuis le 02/12/2026, les pages Sécurité « Pour les communes ») :
+  // retirées une seule fois par propal. Si le commercial les remet avec « Dans le PDF », son choix est gardé.
+  for (const P of PAGES) if (P.s.data && P.s.data.defaut === 'retiree' && !S.defauts[P.cle]) { S.retirees[P.cle] = true; S.defauts[P.cle] = 1; }
   bundleVersion++;
   alerteStockage = false;
   STOCK.ecrire(K_DERNIERE, S.id);
@@ -1405,6 +1581,10 @@ function basculer(cb) {
     remplirInfos();
   } else S.cases[cb._cle] = !coche(cb);
   changer();
+  // Ce qui vient d'être coché part dans le récapitulatif : on le dit, avec le numéro de sa page (02/12/2026).
+  const R = PAGES.find(x => x.src === RECAP);
+  const compte = !S.retirees[P.cle] && cb.dataset.recap !== '-' && (P.nom === NOM_OFFRE || (P.src.type === 'module' && P.s.data.grille !== 'parc' && !/Avant et après$/.test(P.nom)));
+  if (compte && R.no) message(coche(cb) ? `Ajouté au récapitulatif, page ${R.no}.` : 'Retiré du récapitulatif.');
 }
 let zoneImage = null;
 async function reduireImage(f) {
@@ -1461,7 +1641,8 @@ async function telechargerPDF() {
   if (pb.length && !confirm('Avant de télécharger le PDF :\n\n' + pb.map(v => '• ' + v.texte).join('\n') + '\n\nLes zones vides et les phrases incomplètes n’apparaîtront pas dans le PDF. Télécharger quand même ?')) return;
   pdfEnCours = true;
   try {
-    const pages = ordre().filter(P => P.visible && !S.retirees[P.cle]).map(P => P.el);
+    // Un récapitulatif vide (rien de coché) ne sort pas.
+    const pages = ordre().filter(P => P.visible && !S.retirees[P.cle] && !(P.src === RECAP && !RECAP_NB)).map(P => P.el);
     const imgs = pages.flatMap(el => $$('img', el));
     imgs.forEach(i => { i.loading = 'eager'; });
     message('Préparation du PDF…', false, 120000);
@@ -1697,6 +1878,11 @@ document.addEventListener('change', async e => {
     const P = t.closest('.page')._P;
     if (t.checked) delete S.retirees[P.cle]; else S.retirees[P.cle] = true;
     changer();
+  } else if (t.matches('[data-recap-option]')) {
+    const P = t.closest('.page')._P, R = PAGES.find(x => x.src === RECAP);
+    if (t.checked) S.options[P.cle] = true; else delete S.options[P.cle];
+    changer();
+    message(t.checked ? `« ${P.option} » ajouté au récapitulatif${R.no ? ', page ' + R.no : ''}.` : `« ${P.option} » retiré du récapitulatif.`);
   } else if (t.id === 'choix-image') {
     const f = t.files[0];
     if (!f || !zoneImage || !S) return;
@@ -1834,6 +2020,106 @@ document.addEventListener('drop', e => {
   P.page.scrollIntoView({block: 'start'});
 });
 document.addEventListener('dragend', () => { glisse = null; effacerCibles(); });
+
+// Glisser une page de la vue (demande d'Ilian du 02/12/2026 : « prendre une page et la faire glisser en dessous / au dessus
+// d'une autre sans devoir cliquer sur monter / descendre »). On attrape la page par son bandeau (numéro, nom) ; un trait
+// montre où elle se posera ; près du haut ou du bas de la zone des pages, la vue défile seule ; Échap annule.
+// Pointeur plutôt que glisser-déposer du navigateur : pas d'image fantôme de la taille d'une slide, et le défilement reste à nous.
+let GP = null;
+function cibleGlisse(y) {
+  const vis = ordre().filter(P => P.visible && P.page.offsetParent), bloc = blocDe(GP.P, vis);
+  let c = null;
+  for (const P of vis) { const r = P.page.getBoundingClientRect(); c = {P, apres: y >= r.top + r.height / 2}; if (!c.apres) break; }
+  if (!c) return null;
+  // Le « Matériel proposé » et ses suites forment un bloc : on se pose avant sa première page ou après sa dernière.
+  if (enBloc(c.P)) { const b = vis.filter(x => x.src === c.P.src); c.P = c.apres ? b[b.length - 1] : b[0]; }
+  const autres = vis.filter(x => !bloc.includes(x));
+  if (bloc.includes(c.P)) return null;                                                        // sur elle-même : rien ne change
+  const k = autres.indexOf(c.P) + (c.apres ? 1 : 0), k0 = autres.filter(x => vis.indexOf(x) < vis.indexOf(bloc[0])).length;
+  if (k === k0) return null;                                                                  // même place qu'avant
+  const r = c.P.page.getBoundingClientRect();
+  c.y = c.apres ? r.bottom + 17 : r.top - 17;                                                 // au milieu de l'écart entre deux pages
+  c.x = r.left; c.w = r.width;
+  return c;
+}
+function commencerGlisse() {
+  GP.actif = true;
+  const vis = ordre().filter(P => P.visible);
+  GP.bloc = blocDe(GP.P, vis);
+  GP.bloc.forEach(P => P.page.classList.add('en-glisse'));
+  document.body.classList.add('glisse-page');
+  try { GP.tete.setPointerCapture(GP.id); } catch (e) { /* le pointeur est déjà relâché */ }
+  GP.repere = document.createElement('div'); GP.repere.id = 'glisse-repere'; GP.repere.hidden = true;
+  GP.etiq = document.createElement('div'); GP.etiq.id = 'glisse-etiquette';
+  GP.etiq.textContent = (GP.P.no ? GP.P.no + '. ' : '') + sansNumero(GP.P.nomAffiche || GP.P.nom);
+  document.body.append(GP.repere, GP.etiq);
+  const boucle = () => { if (!GP || !GP.actif) return; suivreGlisse(); GP.raf = requestAnimationFrame(boucle); };
+  GP.raf = requestAnimationFrame(boucle);
+}
+function suivreGlisse() {
+  const pl = $('#planches'), R = pl.getBoundingClientRect(), zone = 110;
+  // Défilement seul près des bords : plus on s'approche du bord, plus il va vite.
+  const v = GP.y < R.top + zone ? -((R.top + zone - GP.y) / zone) : GP.y > R.bottom - zone ? (GP.y - (R.bottom - zone)) / zone : 0;
+  if (v) pl.scrollTop += Math.sign(v) * Math.ceil(Math.min(1, Math.abs(v)) ** 2 * 34);
+  GP.etiq.style.transform = `translate(${GP.x + 16}px, ${GP.y + 14}px)`;
+  GP.cible = cibleGlisse(GP.y);
+  GP.repere.hidden = !GP.cible;
+  if (GP.cible) { GP.repere.style.width = GP.cible.w + 'px'; GP.repere.style.transform = `translate(${GP.cible.x}px, ${GP.cible.y - 2}px)`; }
+}
+function finirGlisse() {
+  if (!GP) return;
+  cancelAnimationFrame(GP.raf);
+  if (GP.actif) {
+    (GP.bloc || []).forEach(P => P.page.classList.remove('en-glisse'));
+    document.body.classList.remove('glisse-page');
+    GP.repere.remove(); GP.etiq.remove();
+  }
+  GP = null;
+}
+function poserGlisse() {
+  const {P, cible: c} = GP;
+  finirGlisse();
+  if (!c) return;
+  const pl = $('#planches'), voulu = c.y + 17;                         // la page posée commence juste sous le trait
+  deplacer(P, c.P, c.apres);
+  changer();
+  pl.scrollTop += P.page.getBoundingClientRect().top - voulu;          // la vue ne saute pas : la page reste sous le pointeur
+  annoncerPlace(P);
+  P.page.classList.remove('posee'); void P.page.offsetWidth; P.page.classList.add('posee');
+  setTimeout(() => P.page.classList.remove('posee'), 900);
+}
+document.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !S || GP) return;
+  const tete = e.target.closest && e.target.closest('#planches .page-tete');
+  if (!tete || e.target.closest('button, input, label, a, select')) return;
+  const P = PAGES.find(p => p.page === tete.parentElement);
+  if (!P) return;
+  e.preventDefault();                                                  // pas de sélection de texte en tirant
+  GP = {P, tete, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, actif: false};
+});
+document.addEventListener('pointermove', e => {
+  if (!GP || e.pointerId !== GP.id) return;
+  GP.x = e.clientX; GP.y = e.clientY;
+  if (!GP.actif && Math.hypot(GP.x - GP.x0, GP.y - GP.y0) > 5) commencerGlisse();   // un simple clic ne déplace rien
+});
+document.addEventListener('pointerup', e => { if (!GP || e.pointerId !== GP.id) return; if (GP.actif) poserGlisse(); else finirGlisse(); });
+document.addEventListener('pointercancel', e => { if (GP && e.pointerId === GP.id) finirGlisse(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && GP && GP.actif) { e.preventDefault(); finirGlisse(); message('Déplacement annulé.', false, 1800); } });
+
+// (01) « Ce dont vous avez besoin » (demande d'Ilian du 02/12/2026 : « cocher d'abord si c'est tarifaire, technique etc,
+// et ensuite on note ») : un besoin non coché ne montre que son nom ; un clic sur le besoin le coche, puis sa zone de texte
+// s'ouvre, prête à écrire (pour « Autre », d'abord son nom). Décocher garde le texte, qui revient si on recoche.
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('#planches .slide .besoin');
+  if (!b || !b.classList.contains('off')) return;
+  const cb = b.querySelector('.cb[data-u]');
+  if (!cb) return;
+  e.stopPropagation();                                                 // la case n'est pas basculée une deuxième fois plus loin
+  e.preventDefault();
+  basculer(cb);
+  const titre = b.querySelector('.besoin-t .champ:not(.rempli)'), z = titre || b.querySelector('.besoin-txt .champ');
+  if (z) requestAnimationFrame(() => z.focus());
+}, true);
 new ResizeObserver(echelle).observe($('#planches'));
 
 /* ---------- démarrage ---------- */
