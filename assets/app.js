@@ -1546,6 +1546,8 @@ function verifications() {
       ? [{ok: false, texte: `Montant payé aujourd’hui : ${fmt(CHIFFRES.actuel)}${NB}€ dans « Votre situation », ${fmt(CHIFFRES.L)}${NB}€ dans le comparatif`}] : []),
   ];
 }
+// Le groupe d'une page dans les listes de pages (bloc des pages du panneau, miniatures).
+const groupePage = (P, court) => P.src === GEN ? (PAGES.indexOf(P) < COUPURE ? 'Début de la propal' : 'Fin de la propal') : P.src === FICHES ? 'Fiches produits' : court ? P.src.court : P.src.titre;
 function majPanneau() {
   const lien = lienPages;
   $('#p-solutions').innerHTML = MODULES.map(m => {
@@ -1576,7 +1578,7 @@ function majPanneau() {
     ? '<p class="note-alerte">Avec Green Cube, le total mensuel n’est pas plus bas : l’économie n’est pas calculée. Remplissez-la à la main ou retirez la page.</p>' : '');
   majBundle();
   // Les pages dans l'ordre de la propal, un intertitre à chaque changement de partie. Chaque ligne se fait glisser.
-  const groupe = P => P.src === GEN ? (PAGES.indexOf(P) < COUPURE ? 'Début de la propal' : 'Fin de la propal') : P.src === FICHES ? 'Fiches produits' : P.src.titre;
+  const groupe = groupePage;
   const vis = ordre().filter(P => P.visible);
   let avant = null;
   $('#p-pages').innerHTML = vis.map(P => {
@@ -1588,6 +1590,7 @@ function majPanneau() {
       + `<span class="deplacer"><button type="button" data-deplacer-cle="${cle}" data-sens="-1" title="Monter" aria-label="Monter ${nom}"${haut ? '' : ' disabled'}>↑</button><button type="button" data-deplacer-cle="${cle}" data-sens="1" title="Descendre" aria-label="Descendre ${nom}"${bas ? '' : ' disabled'}>↓</button></span></div>`;
   }).join('');
   $('#p-ordre').hidden = !S.ordre;
+  majMinis();
   VERIFS = verifications();
   $('#p-verif').innerHTML = VERIFS.map((v, i) => `<li class="${v.ok ? '' : 'ko'}">${esc(v.texte)}${v.aller ? ` <button type="button" class="btn-lien" data-verif="${i}">voir</button>` : ''}${v.fait ? ` <button type="button" class="btn-lien" data-action="${v.fait}">C’est fait</button>` : ''}</li>`).join('');
 }
@@ -2314,9 +2317,249 @@ document.addEventListener('click', e => {
 }, true);
 new ResizeObserver(echelle).observe($('#planches'));
 
+/* ---------- les pages en miniature (03/12/2026) ---------- */
+// Demande d'Ilian : « à côté des propales, je veux pouvoir voir en miniature les pages de la propale pour pouvoir me rendre
+// dessus facilement, et je veux pouvoir les bouger comme ca aussi, les faire glisser les unes en dessous des autres. »
+// Une colonne à droite des pages : une miniature par page affichée, dans l'ordre de la propal, la page à l'écran repérée en
+// citron. Un clic (ou Entrée) amène à la page ; on la fait glisser pour la déplacer (mêmes règles que le glisser des bandeaux :
+// les suites du matériel et du récapitulatif bougent en bloc) ; Alt + flèche la monte ou la descend d'un cran ; Échap annule.
+// Chaque miniature est une copie inerte de la page (rien ne s'y clique ni ne s'y tape), refaite quand la page change et
+// seulement quand elle est à l'écran dans la colonne. « Masquer » referme la colonne (choix gardé dans le navigateur).
+const K_MINIS = 'gc-propals-v1:minis-fermees';
+const MINI = {vers: null, liste: null, items: new Map(), sig: '', sales: new Set(), vues: new Set(), minuteur: 0, raf: 0, io: null, courante: null, cles: new WeakMap()};
+function construireMinis() {
+  const el = $('#minis');
+  if (!el) return;
+  el.innerHTML = '<div class="minis-tete"><div class="minis-titre">Les pages<span id="minis-n"></span></div>'
+    + '<button type="button" class="btn-lien minis-bascule" data-minis-bascule aria-controls="minis-liste">Masquer</button></div>'
+    + '<div class="minis-liste" id="minis-liste"></div>';
+  MINI.liste = $('#minis-liste');
+  MINI.io = new IntersectionObserver(es => {
+    for (const e of es) {
+      const c = e.target.dataset.cle;
+      if (e.isIntersecting) { MINI.vues.add(c); if (MINI.sales.has(c)) copierMini(c); } else MINI.vues.delete(c);
+    }
+  }, {root: MINI.liste, rootMargin: '400px 0px'});
+  // Une page qui change (texte tapé, total recalculé, case cochée, numéro) : sa miniature est à refaire.
+  new MutationObserver(ms => {
+    for (const m of ms) {
+      const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      const cadre = t && t.closest('.cadre-slide');
+      if (!cadre) continue;                                             // bandeau, classes de la page : la copie ne change pas
+      const c = MINI.cles.get(cadre.parentElement);
+      if (c) MINI.sales.add(c);
+    }
+    planifierMinis();
+  }).observe($('#planches'), {subtree: true, childList: true, characterData: true, attributes: true});
+  $('#planches').addEventListener('scroll', () => { if (!MINI.raf) MINI.raf = requestAnimationFrame(() => { MINI.raf = 0; suivrePageCourante(); }); }, {passive: true});
+  fermerMinis(!!STOCK.lire(K_MINIS), false);
+}
+function planifierMinis() {
+  clearTimeout(MINI.minuteur);
+  MINI.minuteur = setTimeout(() => { for (const c of [...MINI.sales]) if (MINI.vues.has(c)) copierMini(c); }, 350);
+}
+function copierMini(c) {
+  const it = MINI.items.get(c), sl = it && it.P.page.querySelector('.cadre-slide > .slide');
+  if (!sl) return;
+  const copie = sl.cloneNode(true);
+  copie.removeAttribute('id');
+  copie.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+  copie.querySelectorAll('[contenteditable]').forEach(e => e.removeAttribute('contenteditable'));
+  copie.querySelectorAll('[tabindex]').forEach(e => e.removeAttribute('tabindex'));
+  it.slide.replaceChildren(copie);
+  MINI.sales.delete(c);
+}
+function creerMini(P) {
+  const el = document.createElement('div');
+  el.className = 'mini';
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.dataset.cle = P.cle;
+  el.innerHTML = '<div class="mini-cadre"><div class="mini-slide" inert></div></div><div class="mini-leg"><span class="mini-no"></span><span class="mini-nom"></span></div>';
+  const it = {el, P, slide: el.querySelector('.mini-slide'), no: el.querySelector('.mini-no'), nom: el.querySelector('.mini-nom')};
+  it.slide.dataset.src = P.src.cle;                                  // les styles propres à la source valent aussi pour la copie
+  MINI.io.observe(el);
+  return it;
+}
+// Seulement les pages qui sortent dans le PDF (demande d'Ilian du 03/12/2026) : ni les pages décochées, ni le récapitulatif vide.
+const pageDuPdf = P => P.visible && !S.retirees[P.cle] && !(P.src === RECAP && !RECAP_NB);
+function majMinis() {
+  if (!MINI.liste || !S) return;
+  const vis = ordre().filter(pageDuPdf);
+  const sig = vis.map(P => [P.cle, P.no || '', P.nomAffiche || P.nom].join('|')).join('§');
+  if (sig === MINI.sig) return;
+  MINI.sig = sig;
+  const avant = MINI.items, frag = document.createDocumentFragment();
+  MINI.items = new Map();
+  let g0 = null;
+  for (const P of vis) {
+    const g = groupePage(P, true);                                   // nom court : « Sécurité » tient sur une ligne
+    if (g !== g0) { const h = document.createElement('div'); h.className = 'mini-groupe'; h.textContent = g; frag.append(h); g0 = g; }
+    const it = avant.get(P.cle) || creerMini(P);
+    avant.delete(P.cle);
+    it.P = P;
+    const nom = sansNumero(P.nomAffiche || P.nom);
+    it.no.textContent = P.no || '–';
+    it.nom.textContent = nom;
+    it.el.title = nom;
+    it.el.setAttribute('aria-label', `Page ${P.no || ''} : ${nom}. Entrée pour y aller, Alt et flèches pour la déplacer.`);
+    MINI.cles.set(P.page, P.cle);
+    MINI.sales.add(P.cle);
+    MINI.items.set(P.cle, it);
+    frag.append(it.el);
+  }
+  for (const it of avant.values()) { MINI.io.unobserve(it.el); MINI.vues.delete(it.P.cle); MINI.sales.delete(it.P.cle); }
+  MINI.liste.replaceChildren(frag);
+  $('#minis-n').textContent = vis.length;
+  MINI.courante = null;
+  planifierMinis();
+  suivrePageCourante();
+}
+// La page à l'écran : la dernière dont le haut a passé le premier tiers de la zone des pages. Sa miniature reste visible.
+function suivrePageCourante() {
+  if (!MINI.liste || !S || !MINI.items.size) return;
+  const pl = $('#planches'), ligne = pl.getBoundingClientRect().top + pl.clientHeight / 3;
+  let c = null;
+  for (const [k, it] of MINI.items) { const r = it.P.page.getBoundingClientRect(); if (!r.height) continue; if (c && r.top > ligne) break; c = k; }
+  if (MINI.vers) return;                                             // en route vers une page choisie : elle est déjà repérée
+  if (!c || c === MINI.courante) return;
+  marquerMini(c);
+  const it = MINI.items.get(c);
+  if (GM && GM.actif) return;                                        // pendant un glisser dans la colonne, elle ne bouge pas seule
+  const L = MINI.liste, r = it.el.getBoundingClientRect(), R = L.getBoundingClientRect();
+  if (r.top < R.top + 12) L.scrollTop -= R.top + 12 - r.top;
+  else if (r.bottom > R.bottom - 12) L.scrollTop += r.bottom - (R.bottom - 12);
+}
+function fermerMinis(f, garder = true) {
+  $('#vue-propal').classList.toggle('minis-fermees', f);
+  const b = $('[data-minis-bascule]');
+  if (b) { b.textContent = f ? 'Les pages' : 'Masquer'; b.title = f ? 'Afficher les pages en miniature' : 'Masquer les miniatures'; b.setAttribute('aria-expanded', String(!f)); }
+  if (garder) STOCK.ecrire(K_MINIS, f);
+  if (!f) { MINI.courante = null; requestAnimationFrame(suivrePageCourante); }
+}
+// Aller à une page depuis sa miniature : elle est repérée tout de suite, et la colonne ne suit pas les pages traversées
+// pendant le défilement (elle bougerait sous le pointeur).
+function allerMini(P) {
+  const pl = $('#planches');
+  marquerMini(P.cle);
+  MINI.vers = P.cle;
+  const fin = () => { if (MINI.vers !== P.cle) return; MINI.vers = null; suivrePageCourante(); };
+  pl.addEventListener('scrollend', fin, {once: true});
+  setTimeout(fin, 1600);                                             // pas de défilement (déjà là) ou navigateur sans scrollend
+  allerA(P);
+}
+function marquerMini(c) {
+  const a = MINI.items.get(MINI.courante), it = MINI.items.get(c);
+  if (a) { a.el.classList.remove('en-cours'); a.el.removeAttribute('aria-current'); }
+  MINI.courante = c;
+  if (it) { it.el.classList.add('en-cours'); it.el.setAttribute('aria-current', 'page'); }
+}
+function poserMini(P) {
+  allerMini(P);
+  annoncerPlace(P);
+  const it = MINI.items.get(P.cle);
+  for (const e of [P.page, it && it.el]) if (e) { e.classList.remove('posee'); void e.offsetWidth; e.classList.add('posee'); setTimeout(() => e.classList.remove('posee'), 900); }
+}
+// Glisser une miniature (même principe que le glisser des bandeaux, dans la colonne).
+let GM = null;
+function cibleMini(y) {
+  const vis = ordre().filter(P => P.visible && MINI.items.has(P.cle)), bloc = blocDe(GM.P, vis);
+  let c = null;
+  for (const P of vis) { const r = MINI.items.get(P.cle).el.getBoundingClientRect(); c = {P, apres: y >= r.top + r.height / 2}; if (!c.apres) break; }
+  if (!c) return null;
+  if (enBloc(c.P)) { const b = vis.filter(x => x.src === c.P.src); c.P = c.apres ? b[b.length - 1] : b[0]; }
+  if (bloc.includes(c.P)) return null;
+  const autres = vis.filter(x => !bloc.includes(x));
+  const k = autres.indexOf(c.P) + (c.apres ? 1 : 0), k0 = autres.filter(x => vis.indexOf(x) < vis.indexOf(bloc[0])).length;
+  if (k === k0) return null;
+  const r = MINI.items.get(c.P.cle).el.getBoundingClientRect();
+  c.y = c.apres ? r.bottom + 6 : r.top - 6;
+  c.x = r.left; c.w = MINI.items.get(c.P.cle).el.querySelector('.mini-cadre').getBoundingClientRect().width;
+  return c;
+}
+function commencerGlisseMini() {
+  GM.actif = true;
+  GM.bloc = blocDe(GM.P, ordre().filter(P => P.visible));
+  GM.bloc.forEach(P => { const i = MINI.items.get(P.cle); if (i) i.el.classList.add('en-glisse'); });
+  document.body.classList.add('glisse-page');
+  try { GM.el.setPointerCapture(GM.id); } catch (e) { /* le pointeur est déjà relâché */ }
+  GM.repere = document.createElement('div'); GM.repere.id = 'glisse-repere'; GM.repere.hidden = true;
+  GM.etiq = document.createElement('div'); GM.etiq.id = 'glisse-etiquette';
+  GM.etiq.textContent = (GM.P.no ? GM.P.no + '. ' : '') + sansNumero(GM.P.nomAffiche || GM.P.nom);
+  document.body.append(GM.repere, GM.etiq);
+  const boucle = () => { if (!GM || !GM.actif) return; suivreGlisseMini(); GM.raf = requestAnimationFrame(boucle); };
+  GM.raf = requestAnimationFrame(boucle);
+}
+function suivreGlisseMini() {
+  const L = MINI.liste, R = L.getBoundingClientRect(), zone = 70;
+  const v = GM.y < R.top + zone ? -((R.top + zone - GM.y) / zone) : GM.y > R.bottom - zone ? (GM.y - (R.bottom - zone)) / zone : 0;
+  if (v) L.scrollTop += Math.sign(v) * Math.ceil(Math.min(1, Math.abs(v)) ** 2 * 22);
+  // L'étiquette part vers la gauche : à droite, elle sortirait de la fenêtre.
+  GM.etiq.style.transform = `translate(calc(${GM.x - 16}px - 100%), ${GM.y + 14}px)`;
+  GM.cible = cibleMini(GM.y);
+  GM.repere.hidden = !GM.cible;
+  if (GM.cible) { GM.repere.style.width = GM.cible.w + 'px'; GM.repere.style.transform = `translate(${GM.cible.x}px, ${GM.cible.y - 2}px)`; }
+}
+function finirGlisseMini() {
+  if (!GM) return;
+  cancelAnimationFrame(GM.raf);
+  if (GM.actif) {
+    (GM.bloc || []).forEach(P => { const i = MINI.items.get(P.cle); if (i) i.el.classList.remove('en-glisse'); });
+    document.body.classList.remove('glisse-page');
+    GM.repere.remove(); GM.etiq.remove();
+  }
+  GM = null;
+}
+document.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !S || GM || GP) return;
+  const el = e.target.closest && e.target.closest('#minis .mini');
+  const it = el && MINI.items.get(el.dataset.cle);
+  if (!it) return;
+  e.preventDefault();                                                  // pas de sélection de texte en tirant
+  GM = {P: it.P, el, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, actif: false};
+});
+document.addEventListener('pointermove', e => {
+  if (!GM || e.pointerId !== GM.id) return;
+  GM.x = e.clientX; GM.y = e.clientY;
+  if (!GM.actif && Math.hypot(GM.x - GM.x0, GM.y - GM.y0) > 5) commencerGlisseMini();   // un simple clic ne déplace rien
+});
+document.addEventListener('pointerup', e => {
+  if (!GM || e.pointerId !== GM.id) return;
+  const {P, el, actif, cible: c} = GM;
+  finirGlisseMini();
+  if (!actif) { el.focus({preventScroll: true}); allerMini(P); return; }
+  if (!c) return;
+  deplacer(P, c.P, c.apres);
+  changer();
+  poserMini(P);
+});
+document.addEventListener('pointercancel', e => { if (GM && e.pointerId === GM.id) finirGlisseMini(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && GM && GM.actif) { e.preventDefault(); finirGlisseMini(); message('Déplacement annulé.', false, 1800); return; }
+  const el = e.target.closest && e.target.closest('#minis .mini');
+  const it = el && MINI.items.get(el.dataset.cle);
+  if (!it) return;
+  if ((e.key === 'Enter' || e.key === ' ') && !e.altKey) { e.preventDefault(); allerMini(it.P); return; }
+  if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const vis = ordre().filter(P => P.visible && MINI.items.has(P.cle)), bloc = blocDe(it.P, vis);   // le voisin dans la colonne
+  const voisin = e.key === 'ArrowUp' ? vis[vis.indexOf(bloc[0]) - 1] : vis[vis.indexOf(bloc[bloc.length - 1]) + 1];
+  if (!voisin) return;
+  deplacer(it.P, voisin, e.key === 'ArrowDown');
+  changer();
+  const n = MINI.items.get(it.P.cle);
+  if (n) n.el.focus({preventScroll: false});
+  poserMini(it.P);
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest || !e.target.closest('[data-minis-bascule]')) return;
+  fermerMinis(!$('#vue-propal').classList.contains('minis-fermees'));
+});
+
 /* ---------- démarrage ---------- */
 construire();
 construirePanneau();
+construireMinis();
 const derniere = STOCK.lire(K_DERNIERE);
 const p = derniere && STOCK.lire(kPropal(derniere));
 if (p) ouvrir(p); else montrer('bibliotheque');
