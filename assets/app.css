@@ -233,6 +233,14 @@ body.glisse-page{user-select:none;-webkit-user-select:none}
 .slide .mp-marque-c{font-size:11px}
 .slide .mp-nom-c{font-family:"Montserrat ExtraBold";font-size:15px;line-height:1.25;color:var(--vp)}
 .slide .mp-sert-c{margin-top:2px;font-family:"Montserrat";font-size:12px;line-height:1.35;color:var(--gris)}
+.slide .mp-une-photo{display:flex;align-items:center;justify-content:center;padding:9px}
+.slide .mp-une{display:flex;flex-direction:column;min-width:0}
+.slide .mp-une .T4{margin-top:10px;font-size:46px;line-height:.95}
+.slide .mp-une .mp-modele{margin-top:12px}
+.slide .mp-une .mp-quoi{margin-top:34px}
+.slide .mp-une .mp-quoi+.txt{margin-top:8px}
+.slide .mp-une-qte{display:flex;align-items:center;justify-content:space-between;margin-top:auto;padding:20px 28px 18px}
+.slide .mp-une-qte .T4{margin:0;font-size:64px;line-height:.8;color:var(--cit)}
 .slide .mp-vide{display:flex;align-items:center;justify-content:center;padding:40px;border:2px dashed #9fa69c;text-align:center;font-family:"Montserrat";font-size:18px;line-height:1.5;color:var(--gris)}
 /* Page « Récapitulatif » (02/12/2026) : deux tableaux côte à côte, un groupe par solution et par partie. */
 .slide table.recap-tb{table-layout:fixed}
@@ -365,6 +373,7 @@ html.export-pdf .slide table.recap-tb tr.rc-sans{display:none}
 .slide .type-comp{display:inline-block;margin-right:10px;padding:0 8px;border:1px solid #6f7a6c;border-radius:10px;font-family:"Sofia Sans Condensed ExtraBold";font-weight:400;font-size:11px;line-height:18px;letter-spacing:.08em;text-transform:uppercase;color:#a9b2a6;vertical-align:1px;cursor:pointer;user-select:none;-webkit-user-select:none}
 .slide .type-comp:hover,.slide .type-comp:focus-visible{border-color:var(--cit);color:var(--cit);outline:none}
 .slide .type-comp.achat{background:var(--cit);border-color:var(--cit);color:var(--noir)}
+.slide .type-comp.an{border-color:var(--cit);color:var(--cit)}
 .slide tr:not(.a-contenu) .type-comp{display:none}
 .comp-retirees{width:calc(1280px * var(--k));margin:-14px auto 44px;padding:12px 18px 14px;background:var(--pap);border-left:4px solid var(--cit);font-size:14px}
 .comp-retirees.hors{display:none}
@@ -435,3 +444,20 @@ html.export-pdf .slide table.recap-tb tr.rc-sans{display:none}
 .minis-fermees .minis-bascule{writing-mode:vertical-rl;transform:rotate(180deg);font-size:13px}
 
 .slide .champ[data-u]{white-space:pre-line}
+.fl-type{position:absolute;z-index:5;margin:2px 0 0 4px;display:inline-flex;align-items:center;gap:2px;padding:1px 4px;border:1px solid #c6c8bb;border-radius:6px;background:#fff;color:#56625f;font:600 9px/1.2 "Montserrat",sans-serif;white-space:nowrap;cursor:pointer;text-transform:none;letter-spacing:0}
+.fl-type:hover{border-color:#6f7a6c;color:#1d2a28}
+.fl-type[hidden]{display:none}
+/* Par mois, par an ou achat (03/12/2026) : trois petits boutons au bout du nom de chaque ligne du récapitulatif, et deux sous le prix
+   de la location, des abonnements et de la maintenance dans « Notre offre ». À l’écran seulement. */
+html:not(.export-pdf) .slide table.recap-tb td.avec-per{position:relative;padding-right:128px;text-overflow:ellipsis}
+.slide .rc-per,.slide .per-choix{display:inline-flex;border:1px solid #c6c8bb;border-radius:6px;overflow:hidden;background:#fff;white-space:nowrap}
+.slide .rc-per{position:absolute;right:4px;top:50%;transform:translateY(-50%)}
+html.export-pdf .slide .rc-per,html.export-pdf .slide .per-choix{display:none}
+.slide .rc-per button,.slide .per-choix button{margin:0;padding:3px 6px;border:0;border-left:1px solid #c6c8bb;background:transparent;color:#56625f;font:600 10px/1.2 "Montserrat",sans-serif;letter-spacing:0;text-transform:none;cursor:pointer;white-space:nowrap}
+.slide .rc-per button:first-child,.slide .per-choix button:first-child{border-left:0}
+.slide .rc-per button:hover,.slide .per-choix button:hover{background:#f1f2ea;color:#1d2a28}
+.slide .rc-per button[aria-pressed="true"],.slide .per-choix button[aria-pressed="true"]{background:#0e2725;color:#fff}
+.slide .rc-per button:focus-visible,.slide .per-choix button:focus-visible{outline:2px solid #b4c946;outline-offset:-2px}
+.slide .pt.avec-per{position:relative}
+.slide .per-choix{position:absolute;left:0;top:calc(100% + 10px)}
+.slide .per-choix button{padding:4px 10px;font-size:13px}

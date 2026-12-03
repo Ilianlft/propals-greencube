@@ -127,6 +127,10 @@ let alerteStockage = false;
 const PAGES = [];
 const AJOUTS = [];                // les cases « Ajouter cette solution » de fin de partie
 let COMP_RETIREES = null;         // sous « Le comparatif », les lignes calculées retirées (écran seulement)
+let LIGNE_ACHAT = new Set();      // lignes calculées du comparatif dont la flèche du prix dit « achat » (03/12/2026)
+let LIGNE_AN = new Set();         // lignes calculées du comparatif payées par an (03/12/2026)
+let OFFRE_AN = {};                // « Notre offre » : location, abonnements, maintenance par an (calculé à chaque changement)
+const OFFRE_PERIODE = ['location', 'abonnements', 'maintenance'];
 let LIGNE_AUTO = new Map();       // ligne du comparatif (clé de sa première zone) → ligne calculée qu'elle montre
 const page = nom => PAGES.find(p => p.src === GEN && p.nom === nom);
 
@@ -141,13 +145,16 @@ function nouvelle() {
     modules: Object.fromEntries(MODULES.map(m => [m.cle, {on: false, parties: {}}])),
     maintenance: '', retirees: {}, valeurs: {}, cases: {}, images: {}, ajouts: {}, fiches: {},
     options: {},                                    // les options cochées dans le bandeau d'une page (clé de la page → true), 02/12/2026
-    recap: {types: {}},                             // le type choisi à la main pour une ligne du récapitulatif (clé de la ligne → achat, location…), 03/12/2026
+    recap: {types: {}, an: {}},                             // le type choisi à la main pour une ligne du récapitulatif (clé de la ligne → achat, location…), 03/12/2026
     bundle: {on: false, items: {}, autres: []},    // items : produit → quantité ; autres : matériel hors fiches, sans photo
     ordre: null,                                    // l'ordre des pages quand le commercial en a déplacé
     // Le comparatif (01/12/2026) : les lignes calculées que le commercial a retirées (« gc:Maintenance », « auj:Wi-Fi (Orange) »…)
     // et, pour une ligne calculée qu'il a modifiée à la main, la ligne qu'elle remplace (clé de la zone → clé de la ligne).
     // Depuis le 03/12/2026 : les lignes Green Cube payées à l'achat (clé de la ligne calculée, sinon de sa zone → true).
-    comp: {retires: [], remplace: {}, achats: {}},
+    // Et les lignes Green Cube payées par an (même clé → true, ou false pour revenir par mois).
+    comp: {retires: [], remplace: {}, achats: {}, ans: {}},
+    // « Notre offre » (03/12/2026) : location, abonnements, maintenance par an (true) ou par mois (false) ; sans choix, ce que disent les lignes.
+    offre: {an: {}},
   };
 }
 function normaliser(p) {
@@ -157,13 +164,17 @@ function normaliser(p) {
   o.modules = Object.assign(nouvelle().modules, (p && p.modules) || {});
   for (const k of ['retirees', 'valeurs', 'cases', 'images', 'ajouts', 'fiches', 'defauts', 'options']) if (!o[k] || typeof o[k] !== 'object') o[k] = {};
   const rt = p && p.recap && p.recap.types && typeof p.recap.types === 'object' ? p.recap.types : {};
-  o.recap = {types: Object.fromEntries(Object.entries(rt).filter(([, v]) => TYPES_RECAP.includes(v)))};
+  const ra = p && p.recap && p.recap.an && typeof p.recap.an === 'object' ? p.recap.an : {};
+  o.recap = {types: Object.fromEntries(Object.entries(rt).filter(([, v]) => TYPES_RECAP.includes(v))), an: Object.fromEntries(Object.entries(ra).filter(([, v]) => v === true))};
   o.bundle = nettoyerBundle(p && p.bundle);
   o.ordre = Array.isArray(o.ordre) ? o.ordre.filter(k => typeof k === 'string') : null;
   const c = p && p.comp && typeof p.comp === 'object' ? p.comp : {};
   o.comp = {retires: (Array.isArray(c.retires) ? c.retires : []).filter(k => typeof k === 'string'),
             remplace: Object.fromEntries(Object.entries(c.remplace && typeof c.remplace === 'object' ? c.remplace : {}).filter(([, v]) => typeof v === 'string')),
-            achats: Object.fromEntries(Object.entries(c.achats && typeof c.achats === 'object' ? c.achats : {}).filter(([, v]) => v === true))};
+            achats: Object.fromEntries(Object.entries(c.achats && typeof c.achats === 'object' ? c.achats : {}).filter(([, v]) => typeof v === 'boolean')),
+            ans: Object.fromEntries(Object.entries(c.ans && typeof c.ans === 'object' ? c.ans : {}).filter(([, v]) => typeof v === 'boolean'))};
+  const oa = p && p.offre && p.offre.an && typeof p.offre.an === 'object' ? p.offre.an : {};
+  o.offre = {an: Object.fromEntries(Object.entries(oa).filter(([k, v]) => OFFRE_PERIODE.includes(k) && typeof v === 'boolean'))};
   return o;
 }
 // Un bundle lu dans une propal, dans le navigateur ou dans un fichier : seuls les produits connus et des quantités de 1 à 999.
@@ -269,7 +280,7 @@ function construire() {
     el.innerHTML = `<label class="ajout-choix"><input type="checkbox" data-ajout-on><span><b>Ajouter cette solution au comparatif</b>`
       + `<span class="ajout-fin">Fin de la partie « ${esc(pt.titre)} »</span></span></label>`
       + `<label class="ajout-champ"><span>Nom dans le comparatif</span><input type="text" data-ajout-nom maxlength="34" placeholder="${esc(pt.titre)}" autocomplete="off"></label>`
-      + `<label class="ajout-champ ajout-prix"><span>€ HT par mois</span><input type="text" data-ajout-prix inputmode="decimal" maxlength="12" placeholder="Inclus" autocomplete="off"></label>`;
+      + `<label class="ajout-champ ajout-prix"><span>€ HT</span><input type="text" data-ajout-prix inputmode="decimal" maxlength="12" placeholder="Inclus" autocomplete="off"></label>`;
     pages[pages.length - 1].page.after(el);
     AJOUTS.push({m, pt, cle, el});
   }
@@ -297,6 +308,20 @@ function construire() {
     const ans = pc.unites.get(COMP.ans), phrase = ans && ans.closest('.t');
     const fin = phrase && [...phrase.childNodes].reverse().find(n => n.nodeType === 3 && /ans\.\s*$/.test(n.textContent));
     if (fin) { fin.textContent = fin.textContent.replace(/\.\s*$/, ''); fin.after(Object.assign(document.createElement('span'), {className: 'fin-eco', textContent: '.'})); }
+  }
+  // « Notre offre » (03/12/2026, Ilian : « dans la partie maintenance, on doit pouvoir choisir ht /an aussi ») : sous le prix de la location,
+  // des abonnements et de la maintenance, « / mois » ou « / an » (écran seulement) ; le « par mois » de la page devient « par an ».
+  const po = page(NOM_OFFRE);
+  if (po) for (const c of $$('.offre-col[data-formule]', po.el)) {
+    const k = c.dataset.formule, pt = [...c.children].find(e => e.matches('.pt'));
+    const n = OFFRE_PERIODE.includes(k) && pt && [...pt.childNodes].find(x => x.nodeType === 3 && x.textContent.includes('par mois'));
+    if (!n) continue;
+    const mot = n.splitText(n.textContent.indexOf('par mois'));
+    mot.splitText('par mois'.length);
+    mot.replaceWith(Object.assign(document.createElement('span'), {className: 'per-offre', textContent: 'par mois'}));
+    pt.classList.add('avec-per');
+    pt.insertAdjacentHTML('beforeend', `<span class="per-choix ecran-seul" role="group" aria-label="${NOMS_OFFRE[k]} : par mois ou par an">`
+      + `<button type="button" data-offre-per="${k}" data-per="mois" aria-pressed="true">/ mois</button><button type="button" data-offre-per="${k}" data-per="an" aria-pressed="false">/ an</button></span>`);
   }
   PAGES.filter(P => P.src.type === 'module').forEach(P => {
     const pt = P.src.parties.find(p => p.id === P.partie);
@@ -475,9 +500,10 @@ function infoFiche(P) {
   if (!P.info) {
     // Fiche en nouvelle charte : la marque et la référence sous le nom (.ref), « À quoi il sert » en chapô, la photo dans son cadre
     // (un produit sans photo a un grand picto, dans un cadre .picto, ou une zone d'image : la page met alors le picto de colis).
-    const img = $('.cadre img', P.el);
+    // Un picto ou un logo garde le fond de son cadre (03/12/2026) : le logo blanc de Cyna est posé sur du noir dans sa fiche.
+    const img = $('.cadre img', P.el), picto = img && img.closest('.picto');
     P.info = {marque: $('.ref .lab', P.el), modele: $('.ref .txt', P.el), sert: $('.chapo', P.el),
-      photo: img ? {src: img.getAttribute('src'), boite: img.dataset.boite || '', alt: img.alt, contenir: !!img.closest('.picto')} : null};
+      photo: img ? {src: img.getAttribute('src'), boite: img.dataset.boite || '', alt: img.alt, contenir: !!picto, fond: picto ? picto.style.backgroundColor : ''} : null};
   }
   const lire = e => { if (!e) return ''; const u = uniteDe(e); return (u ? texte(u) : e.textContent).replace(/\s+/g, ' ').trim(); };
   return {nom: P.s.data.nom || sansNumero(P.nom), marque: lire(P.info.marque), modele: lire(P.info.modele), sert: lire(P.info.sert), photo: P.info.photo};
@@ -497,7 +523,7 @@ const BX = 96, BW = 1088, BY = 200, BB = 640;
 // Le texte « À quoi il sert » doit tenir dans sa carte ou sa ligne. Mesuré avec la police des slides, il garde au besoin
 // sa première partie entière, jusqu'à une virgule ou « : » ; sinon il se coupe au dernier mot qui tient, avec « … ».
 const REGLE = document.createElement('canvas').getContext('2d');
-const PT = '13.5px Montserrat', SERT_C = '12px Montserrat';           // .pt et .mp-sert-c
+const PT = '13.5px Montserrat', SERT_C = '12px Montserrat', TXT = '15px Montserrat';   // .pt, .mp-sert-c et .txt
 function nbLignes(t, larg, police) {
   if (!document.fonts.check(police)) return Math.ceil(t.length * parseFloat(police) * 0.62 / larg);   // police pas encore chargée : estimation prudente
   REGLE.font = police;
@@ -523,7 +549,7 @@ function ajuste(t, larg, lignes, police) {
 function photoBundle(it, w, h, bord = 0) {
   const st = `width:${w}px;height:${h}px`, p = it.photo;
   if (!p) { const c = Math.round(Math.min(w, h) * 0.42); return `<div class="mp-sans" style="${st}"><img src="${PICTO_COLIS}" alt="" style="width:${c}px;height:${c}px"></div>`; }
-  if (p.contenir) return `<div class="mp-cadre" style="${st}"><img class="mp-photo contenir" src="${esc(p.src)}" alt="${esc(p.alt)}"></div>`;
+  if (p.contenir) return `<div class="mp-cadre" style="${st}${p.fond ? ';background:' + p.fond : ''}"><img class="mp-photo contenir" src="${esc(p.src)}" alt="${esc(p.alt)}" style="width:${Math.round(w * 0.56)}px;height:${Math.round(h * 0.56)}px"></div>`;
   return `<div class="mp-cadre" style="${st}"><div class="mp-vue"><img class="mp-photo" src="${esc(p.src)}" alt="${esc(p.alt)}" data-boite="${esc(p.boite)}" data-cadre="${w - bord} ${h - bord}"></div></div>`;
 }
 // Le cadrage d'une photo de cette page (04/11/2026, Ilian : « il faut que les images soient bien centrés afin que le produit
@@ -561,11 +587,16 @@ const marqueBundle = (it, cl = '') => it.marque ? `<div class="lab${cl}">${esc(i
 // 1 à 3 produits : des cartes, photo en haut (une seule carte : photo à gauche).
 function cartesBundle(items) {
   const n = items.length, h = BB - BY;
+  // Un seul produit (03/12/2026, Ilian : « là c'est moche ») : comme une fiche, la photo dans son cadre à gauche avec le carré citron,
+  // le texte sur le fond de la page à droite, la quantité dans un bandeau noir en bas.
   if (n === 1) {
-    const it = items[0];
-    return `<div class="ab mp-carte seule" style="left:${BX}px;top:${BY}px;width:${BW}px;height:${h}px">${photoBundle(it, 500, h - 18)}`
-      + `<div class="mp-corps">${marqueBundle(it)}<div class="T4">${esc(it.nom)}</div>${it.modele ? `<div class="txt mp-modele">${esc(it.modele)}</div>` : ''}`
-      + (it.sert ? `<div class="lab mp-quoi">À quoi il sert</div><div class="txt">${esc(it.sert)}</div>` : '') + qteBundle(it.qte, 72) + '</div></div>';
+    const it = items[0], pw = 560, tx = BX + pw + 56, tw = BX + BW - tx;
+    return `<div class="ab cadre mp-une-photo" style="left:${BX}px;top:${BY}px;width:${pw}px;height:${h}px">${photoBundle(it, pw - 20, h - 20)}</div>`
+      + `<div class="carre" style="left:${BX + pw - 44}px;top:${BB - 44}px;width:88px;height:88px"></div>`
+      + `<div class="ab mp-une" style="left:${tx}px;top:${BY}px;width:${tw}px;height:${h}px">${marqueBundle(it)}<div class="T4">${esc(it.nom)}</div>`
+      + (it.modele ? `<div class="txt mp-modele">${esc(it.modele)}</div>` : '')
+      + (it.sert ? `<div class="lab mp-quoi">À quoi il sert</div><div class="txt">${esc(ajuste(it.sert, tw, 6, TXT))}</div>` : '')
+      + `<div class="ap-noir fd mp-une-qte"><span class="lab">Quantité</span><span class="T4">${it.qte}</span></div></div>`;
   }
   // Une carte sans marque ou sans modèle garde leurs lignes, pour que les noms restent alignés d'une carte à l'autre.
   const gap = 24, w = Math.floor((BW - gap * (n - 1)) / n), hPhoto = n === 2 ? 210 : 150;
@@ -816,16 +847,22 @@ function calculer() {
   });
 
   // « Notre offre » : depuis le 03/12/2026, ses prix viennent du récapitulatif, type par type, sans les solutions ajoutées au comparatif,
-  // qui y ont déjà leur ligne ; un prix tapé ici reste celui du commercial. Ce qui se paie par mois et qui est retenu part dans le
-  // comparatif ; l'achat se paie une fois, il n'y entre pas.
+  // qui y ont déjà leur ligne ; un prix tapé ici reste celui du commercial. Tout ce qui est retenu part dans le comparatif : la location,
+  // les abonnements et la maintenance par mois ou par an, l'achat payé une fois (déduit de l'économie sur plusieurs années).
   const lignesR = lignesRecap(pOffre);
   const lignesOffre = [];
+  OFFRE_AN = Object.fromEntries(OFFRE_PERIODE.map(k => [k, offreAn(k, lignesR)]));
   if (pOffre) {
     const prix = u => nombre(texte(pOffre.unites.get(u))), retenu = u => coche(pOffre.unites.get(u));
     const {prix: X, retenue: R} = OFFRE;
     const duRecap = {};
+    for (const c of $$('.offre-col[data-formule]', pOffre.el)) {
+      const k = c.dataset.formule, an = !!OFFRE_AN[k], s = $('.per-offre', c);
+      if (s) s.textContent = an ? 'par an' : 'par mois';
+      for (const b of $$('[data-offre-per]', c)) b.setAttribute('aria-pressed', String((b.dataset.per === 'an') === an));
+    }
     for (const [k, T] of Object.entries(OFFRE_TYPE)) {
-      const s = sommeOffre(lignesR, T), z = pOffre.unites.get(X[k]);
+      const s = sommeOffre(lignesR, T, OFFRE_AN[k]), z = pOffre.unites.get(X[k]);
       duRecap[k] = s != null && !Object.prototype.hasOwnProperty.call(S.valeurs, z._cle);
       if (s != null && !(k === 'maintenance' && S.maintenance === 'non')) auto(pOffre, X[k], fmt(s));
     }
@@ -837,9 +874,10 @@ function calculer() {
     autoCb(pOffre, R.abonnements, abo > 0);
     autoCb(pOffre, R.maintenance, S.maintenance === 'oui' || (!S.maintenance && mt > 0));
     if (S.maintenance === 'non') auto(pOffre, X.maintenance, '0');
-    if (loc != null && retenu(R.location)) lignesOffre.push({nom: 'Location du matériel', prix: loc});
-    if (abo != null && retenu(R.abonnements)) lignesOffre.push({nom: 'Abonnements', prix: abo});
-    if (mt != null && retenu(R.maintenance)) lignesOffre.push({nom: 'Maintenance', prix: mt});
+    if (achat > 0 && retenu(R.achat)) lignesOffre.push({nom: 'Achat du matériel', prix: achat, achat: true});
+    if (loc != null && retenu(R.location)) lignesOffre.push({nom: 'Location du matériel', prix: loc, an: OFFRE_AN.location});
+    if (abo != null && retenu(R.abonnements)) lignesOffre.push({nom: 'Abonnements', prix: abo, an: OFFRE_AN.abonnements});
+    if (mt != null && retenu(R.maintenance)) lignesOffre.push({nom: 'Maintenance', prix: mt, an: OFFRE_AN.maintenance});
   }
   // Le comparatif : aujourd'hui (situation actuelle chiffrée, sinon le montant de (01)) contre Green Cube.
   // Côté Green Cube : les solutions ajoutées en fin de partie ; pour une solution sans ajout, le total de son « Avant et après » ; puis l'offre retenue.
@@ -884,22 +922,33 @@ function calculer() {
     // (« gauche » : ce que le client paie aujourd'hui, à gauche de la page ; « droite » : Green Cube, à droite de la page, sur le noir.)
     const libres = libresG, max = Math.max(libres.length, 1);
     // Six lignes au plus : on regroupe en une ligne la solution qui en a le plus, autant de fois qu'il faut, puis le reste passe en « Autres services ».
+    // Depuis le 03/12/2026, on ne regroupe que des prix de même période (par mois, par an, achat).
+    const perL = l => l.achat ? 'achat' : l.an ? 'an' : 'mois';
     while (droite.length > max) {
-      const nb = new Map();
-      droite.forEach(l => { if (l.m && !l.groupe) nb.set(l.m, (nb.get(l.m) || 0) + 1); });
-      const [m, n] = [...nb].sort((x, y) => y[1] - x[1])[0] || [];
-      if (!m || n < 2) break;
-      const siennes = droite.filter(l => l.m === m), i = droite.indexOf(siennes[0]);
+      const nb = new Map(), grp = l => l.m && !l.groupe ? l.m.cle + '|' + perL(l) : null;
+      droite.forEach(l => { const g = grp(l); if (g) nb.set(g, (nb.get(g) || 0) + 1); });
+      const [g, n] = [...nb].sort((x, y) => y[1] - x[1])[0] || [];
+      if (!g || n < 2) break;
+      const siennes = droite.filter(l => grp(l) === g), i = droite.indexOf(siennes[0]), l0 = siennes[0], per = perL(l0);
       const prix = siennes.reduce((t, l) => t + l.prix, 0);
-      droite = droite.filter(l => l.m !== m);
-      droite.splice(i, 0, {m, groupe: true, nom: m.court, prix, aff: prix === 0 && siennes.every(l => l.aff) ? 'Inclus' : null});
+      droite = droite.filter(l => grp(l) !== g);
+      droite.splice(i, 0, {m: l0.m, groupe: true, nom: l0.m.court, cleGc: 'gc:' + l0.m.court + (per === 'mois' ? '' : '|' + per), prix,
+        achat: l0.achat, an: l0.an, aff: prix === 0 && siennes.every(l => l.aff) ? 'Inclus' : null});
     }
-    if (droite.length > max) droite = droite.slice(0, max - 1).concat([{nom: 'Autres services', prix: droite.slice(max - 1).reduce((s, l) => s + l.prix, 0)}]);
-    LIGNE_AUTO = new Map();
-    const placer = (cote, lignes, cases) => lignes.map(l => Object.assign(l, {cle: cote + ':' + l.nom})).filter(l => !prises.has(l.cle))
+    if (droite.length > max) {
+      // Le reste en une ligne : de même période si possible (achats et prix par an d'abord, à leur place), sinon ramené au mois.
+      const tete = droite.filter(l => perL(l) !== 'mois'), ordre = tete.length < max ? [...tete, ...droite.filter(l => perL(l) === 'mois')] : droite;
+      const reste = ordre.slice(max - 1), une = new Set(reste.map(perL)).size === 1;
+      const prix = reste.reduce((t, l) => t + (une ? l.prix : l.achat ? 0 : l.an ? l.prix / 12 : l.prix), 0);
+      droite = ordre.slice(0, max - 1).concat([{nom: 'Autres services', prix: Math.round(prix * 100) / 100, achat: une && !!reste[0].achat, an: une && !!reste[0].an}]);
+    }
+    LIGNE_AUTO = new Map(); LIGNE_ACHAT = new Set(); LIGNE_AN = new Set();
+    const placer = (cote, lignes, cases) => lignes.map(l => Object.assign(l, {cle: l.cleGc || cote + ':' + l.nom})).filter(l => !prises.has(l.cle))
       .slice(0, cases.length).forEach((l, k) => {
         auto(pComp, cases[k], l.nom); auto(pComp, cases[k] + 1, l.aff || fmt(l.prix));
         LIGNE_AUTO.set(zc(cases[k])._cle, l.cle);
+        if (l.achat) LIGNE_ACHAT.add(l.cle);
+        else if (l.an) LIGNE_AN.add(l.cle);
       });
     placer('auj', gauche, libresA);
     placer('gc', droite, libres);
@@ -913,15 +962,17 @@ function calculer() {
       }
       return vu ? t : null;
     };
-    // Côté Green Cube, le total est par mois ; les lignes à l'achat sont additionnées à part (03/12/2026).
-    const Ls = somme(COMP.auj), Rm = somme(COMP.gc, u => !enAchat(u)), achats = somme(COMP.gc, enAchat);
-    const Rs = Rm != null ? Rm : achats != null ? 0 : null, A = achats || 0;
+    // Côté Green Cube, le total est par mois : une ligne payée par an y compte pour un douzième ; les lignes à l'achat sont additionnées
+    // à part (03/12/2026).
+    const Ls = somme(COMP.auj), Rm = somme(COMP.gc, u => !enAchat(u) && !enAn(u)), Ran = somme(COMP.gc, enAn), achats = somme(COMP.gc, enAchat);
+    const An = Ran || 0, A = achats || 0;
+    const Rs = Rm != null || Ran != null ? Math.round(((Rm || 0) + An / 12) * 100) / 100 : achats != null ? 0 : null;
     if (Ls != null) auto(pComp, COMP.aujTotal, fmt(Ls));
     if (Rs != null) auto(pComp, COMP.gcTotal, fmt(Rs));
     const at = $('.achat-total', pComp.el);
-    if (at) at.textContent = A > 0 ? ` par mois · achat ${fmt(A)}${NB}€${NB}HT` : '';
+    if (at) at.textContent = A > 0 || An > 0 ? ' par mois' + (An > 0 ? ', prix par an ÷ 12' : '') + (A > 0 ? ` · achat ${fmt(A)}${NB}€${NB}HT` : '') : '';
     const L = nombre(texte(pComp.unites.get(COMP.aujTotal))), R = nombre(texte(pComp.unites.get(COMP.gcTotal)));
-    CHIFFRES = {L, R, achat: A, actuel: p01 ? nombre(texte(p01.unites.get(U01.montant))) : null};
+    CHIFFRES = {L, R, achat: A, an: An, actuel: p01 ? nombre(texte(p01.unites.get(U01.montant))) : null};
     // L'économie par an compare les prix par mois ; sur plusieurs années, l'achat est déduit. Pas d'économie au bout : rien de calculé.
     if (L != null && R != null && L > R) {
       const ans = nombre(texte(pComp.unites.get(COMP.ans))) || 5;
@@ -987,6 +1038,11 @@ const parZone = (z, q) => q ? {lireQ: () => brut(z), ecrireQ: ecrirePropre(z._cl
 const prixDe = t => /^inclus$/i.test(propre(t)) ? 0 : nombre(t);
 const valeurQ = it => it.fixe ? '' : propre((it.lireQ() || {}).t);
 const valeurP = it => it.fixe ? it.n : prixDe((it.lireP() || {}).t);
+// Par mois, par an ou payé une fois (03/12/2026, Ilian : « dans le récapitulatif, je veux qu'on puisse cocher HT / mois, par An, ou achat
+// direct ») : une ligne garde son prix tel qu'il est tapé ; « Notre offre » et le comparatif le ramènent à leur période (un an = 12 mois).
+const parAn = it => it.type !== 'achat' && !!(it.fixe ? it.an : S.recap.an[it.cle]);
+const periode = it => it.type === 'achat' ? 'fois' : parAn(it) ? 'an' : 'mois';
+const prixPour = (it, an) => { const n = valeurP(it); return n == null ? null : parAn(it) === !!an ? n : an ? n * 12 : n / 12; };
 
 // Toutes les lignes, dans l'ordre de la propal. Seules comptent les pages affichées et gardées pour le PDF.
 function lignesRecap(pOffre) {
@@ -1008,7 +1064,7 @@ function lignesRecap(pOffre) {
   for (const a of AJOUTS) {
     const v = S.ajouts[a.cle];
     if (!v || !v.on || !partieVisible(a.m, a.pt)) continue;
-    ajouter({cle: 'aj|' + a.cle, nom: propre(v.nom) || a.pt.titre, defaut: 'abonnement', rang: rangDe(a.m, a.pt.id), ajout: true, qAuto: '1',
+    ajouter({cle: 'aj|' + a.cle, nom: propre(v.nom) || a.pt.titre, defaut: 'abonnement', rang: rangDe(a.m, a.pt.id), ajout: true, qAuto: '1', ancre: a.el.querySelector('[data-ajout-prix]'),
       lireP: () => propre(v.prix) ? {t: propre(v.prix), src: 'saisie'} : null,
       ecrireP: t => { v.prix = t; if (t) v.on = true; }});
   }
@@ -1018,7 +1074,7 @@ function lignesRecap(pOffre) {
     const partie = pt ? pt.titre : sansNumero(P.nom), rang = rangDe(P.src, id);
     if (estMateriel(P)) {
       if (P.s.data.grille === 'parc') continue;                     // « Ce que vous avez déjà » : la situation actuelle, pas l'offre
-      for (const l of lignesMateriel(P)) ajouter(Object.assign({cle: 'mat|' + (l.zq ? l.zq._cle : P.cle + '|' + l.nom), nom: l.nom, defaut: typeDefaut(l.nom, '', mat), rang},
+      for (const l of lignesMateriel(P)) ajouter(Object.assign({cle: 'mat|' + (l.zq ? l.zq._cle : P.cle + '|' + l.nom), nom: l.nom, defaut: typeDefaut(l.nom, '', mat), rang, ancre: l.zp},
         l.zq ? parZone(l.zq, true) : {qAuto: l.qte}, l.zp ? parZone(l.zp, false) : {}));
       continue;
     }
@@ -1061,10 +1117,18 @@ function lignesRecap(pOffre) {
 const OFFRE_TYPE = {achat: 'achat', location: 'location', abonnements: 'abonnement', maintenance: 'maintenance'};
 const NOMS_OFFRE = {achat: 'Achat du matériel', location: 'Location du matériel', abonnements: 'Abonnements', maintenance: 'Contrat de maintenance'};
 // La somme des prix d'un type, sans les solutions ajoutées au comparatif (elles y ont déjà leur ligne) : elle remplit « Notre offre ».
-function sommeOffre(lignes, T) {
+// La somme est par mois, ou par an quand la formule l'est.
+function sommeOffre(lignes, T, an) {
   let s = 0, vu = false;
-  for (const it of lignes) if (it.type === T && !it.ajout) { const n = valeurP(it); if (n != null) { s += n; vu = true; } }
-  return vu ? s : null;
+  for (const it of lignes) if (it.type === T && !it.ajout) { const n = prixPour(it, an); if (n != null) { s += n; vu = true; } }
+  return vu ? Math.round(s * 100) / 100 : null;
+}
+// Location, abonnements, maintenance de « Notre offre » : par an si le commercial l'a choisi, sinon si toutes leurs lignes chiffrées le sont.
+function offreAn(k, lignes) {
+  if (!OFFRE_PERIODE.includes(k)) return false;
+  if (typeof S.offre.an[k] === 'boolean') return S.offre.an[k];
+  const siennes = lignes.filter(it => it.type === OFFRE_TYPE[k] && !it.ajout && valeurP(it) != null);
+  return siennes.length > 0 && siennes.every(parAn);
 }
 // Les quatre blocs, les sous-totaux, les totaux et les pages.
 function majRecap(lignes, pOffre) {
@@ -1076,17 +1140,19 @@ function majRecap(lignes, pOffre) {
     if (!z || !r || !Object.prototype.hasOwnProperty.call(S.valeurs, z._cle) || !coche(r)) continue;
     const v = prixDe(S.valeurs[z._cle]);
     if (v == null) continue;
-    const b = blocs.find(x => x.type === T), prix = b.items.filter(it => !it.ajout).map(valeurP).filter(n => n != null);
+    const an = T !== 'achat' && !!OFFRE_AN[k];                    // le prix tapé est dans la période de la formule
+    const b = blocs.find(x => x.type === T), prix = b.items.filter(it => !it.ajout).map(it => prixPour(it, an)).filter(n => n != null);
     const somme = prix.reduce((a, n) => a + n, 0);
-    if (!prix.length) b.items.push({cle: 'offre|' + k, nom: NOMS_OFFRE[k], type: T, fixe: true, n: v});
-    else if (Math.abs(v - somme) > 0.005) b.items.push({cle: 'ajustement|' + k, nom: 'Ajustement du prix', type: T, fixe: true, n: v - somme});
+    if (!prix.length) b.items.push({cle: 'offre|' + k, nom: NOMS_OFFRE[k], type: T, fixe: true, n: v, an});
+    else if (Math.abs(v - somme) > 0.005) b.items.push({cle: 'ajustement|' + k, nom: 'Ajustement du prix', type: T, fixe: true, n: Math.round((v - somme) * 100) / 100, an});
   }
-  const somme = items => { let s = 0, vu = false; for (const it of items) { const n = valeurP(it); if (n != null) { s += n; vu = true; } } return vu ? s : null; };
-  RECAP_SOMMES = {};
-  for (const b of blocs) RECAP_SOMMES[b.type] = somme(b.items);
-  const mois = ['location', 'abonnement', 'maintenance'].map(T => RECAP_SOMMES[T]).filter(n => n != null);
-  RECAP_SOMMES.mois = mois.length ? mois.reduce((a, n) => a + n, 0) : null;
-  RECAP_SOMMES.fois = RECAP_SOMMES.achat;
+  // Les sommes, par période : payé une fois, par mois, par an. Chaque bloc a les siennes, le bas du tableau les totaux.
+  const sommes = items => { const r = {}; for (const it of items) { const n = valeurP(it); if (n != null) r[periode(it)] = (r[periode(it)] || 0) + n; } return r; };
+  RECAP_SOMMES = {total: {}};
+  for (const b of blocs) {
+    RECAP_SOMMES[b.type] = sommes(b.items);
+    for (const [p, n] of Object.entries(RECAP_SOMMES[b.type])) RECAP_SOMMES.total[p] = (RECAP_SOMMES.total[p] || 0) + n;
+  }
   const pleins = blocs.filter(b => b.items.length);
   RECAP_LIGNES = new Map(pleins.flatMap(b => b.items.map(it => [it.cle, it])));
   RECAP_NB = RECAP_LIGNES.size;
@@ -1099,8 +1165,12 @@ function majRecap(lignes, pOffre) {
       if (!valeurQ(it)) RECAP_MANQUE.qte++;
     }
   }
-  RECAP_PAGES = paginerRecap(pleins, {fois: pleins.some(b => b.type === 'achat'), mois: pleins.some(b => b.type !== 'achat')});
+  majFleches();
+  const vues = new Set(pleins.flatMap(b => b.items.map(periode)));
+  RECAP_PAGES = paginerRecap(pleins, {fois: vues.has('fois'), mois: vues.has('mois'), an: vues.has('an')});
 }
+const QUAND = {fois: 'payé une fois', mois: 'par mois', an: 'par an'};
+const persDe = b => b.type === 'achat' ? ['fois'] : ['mois', 'an'].filter(p => b.items.some(it => periode(it) === p));
 // Deux colonnes par page, remplies à la hauteur : sous l'en-tête du tableau, RECAP_H px pour le nom d'un bloc (34 px), une ligne (28 px),
 // un sous-total (30 px) et un total (40 px). Le nom d'un bloc ne reste pas seul en bas d'une colonne, son sous-total ne part pas seul
 // en haut de la suivante ; un bloc coupé reprend son nom, suivi de « (suite) », en haut de la colonne suivante.
@@ -1110,15 +1180,19 @@ function paginerRecap(blocs, tot) {
   let cols = [], col = [], h = 0;
   const fermer = () => { cols.push(col); col = []; h = 0; if (cols.length === 2) { pages.push(cols); cols = []; } };
   const poser = (l, haut) => { col.push(l); h += haut; };
-  for (const b of blocs) b.items.forEach((it, i) => {
-    const der = i === b.items.length - 1, besoin = H_LIGNE + (der ? H_SOUS : 0);
-    if (i === 0 && col.length && h + H_GROUPE + besoin > RECAP_H) fermer();
-    else if (i > 0 && h + besoin > RECAP_H) fermer();
-    if (i === 0 || !col.length) poser({g: b.type, suite: i > 0}, H_GROUPE);
-    poser({cle: it.cle}, H_LIGNE);
-    if (der) poser({st: b.type}, H_SOUS);
-  });
-  const totaux = [tot.fois && 'fois', tot.mois && 'mois'].filter(Boolean);
+  // Un bloc qui mêle des prix par mois et par an a deux sous-totaux, un par période.
+  for (const b of blocs) {
+    const pers = persDe(b), quand = pers.map(p => QUAND[p]).join(' et ');
+    b.items.forEach((it, i) => {
+      const der = i === b.items.length - 1, besoin = H_LIGNE + (der ? H_SOUS * pers.length : 0);
+      if (i === 0 && col.length && h + H_GROUPE + besoin > RECAP_H) fermer();
+      else if (i > 0 && h + besoin > RECAP_H) fermer();
+      if (i === 0 || !col.length) poser({g: b.type, quand, suite: i > 0}, H_GROUPE);
+      poser({cle: it.cle}, H_LIGNE);
+      if (der) for (const p of pers) poser({st: b.type, per: p, plusieurs: pers.length > 1}, H_SOUS);
+    });
+  }
+  const totaux = ['fois', 'mois', 'an'].filter(p => tot[p]);
   if (totaux.length) {
     if (h + H_TOTAL * totaux.length > RECAP_H) fermer();
     for (const t of totaux) poser({total: t}, H_TOTAL);
@@ -1142,17 +1216,20 @@ function couper(t, larg, police) {
   return s.trim() + '…';
 }
 const RX = 96, RW = 524, RG = 40, RY = 200, RQ = 56, RP = 132, POLICE_RECAP = '13px Montserrat';
-const suffixeRecap = T => TYPE_RECAP[T].mois ? NB + '€' + NB + '/' + NB + 'mois' : NB + '€';
-const montantRecap = (n, T) => (n < 0 ? '−' : '') + fmt(Math.abs(n)) + suffixeRecap(T);
+const SUFFIXE = {fois: NB + '€', mois: NB + '€' + NB + '/' + NB + 'mois', an: NB + '€' + NB + '/' + NB + 'an'};
+const montantRecap = (n, p) => (n < 0 ? '−' : '') + fmt(Math.abs(Math.round(n * 100) / 100)) + SUFFIXE[p];
+const TOTAL_NOM = {fois: 'À payer une fois', mois: 'Total par mois', an: 'Total par an'};
+// Les trois boutons d'une ligne (écran seulement) : par mois, par an, achat.
+const CHOIX_PER = [['mois', '/ mois', 'Payé par mois'], ['an', '/ an', 'Payé par an'], ['fois', 'achat', 'Achat, payé une fois']];
 const tuileRecap = T => `<span class="rc-tuile rc-${T}"><img alt="" src="${ICONES_RECAP[T]}"></span>`;
 function tableRecap(lignes, x) {
   const larg = RW - RQ - RP - 10 - 20;                  // 20 px pour la pastille du type
   return `<table class="tb recap-tb" style="left:${x}px;top:${RY}px;width:${RW}px"><colgroup><col><col style="width:${RQ}px"><col style="width:${RP}px"></colgroup>`
     + '<thead><tr><th>Ce que vous prenez</th><th class="d">Qté</th><th class="d">Prix HT</th></tr></thead><tbody>'
     + lignes.map(l => {
-      if (l.g) return `<tr class="rc-g rc-${l.g}"><td colspan="3">${tuileRecap(l.g)}<span class="rc-titre">${TYPE_RECAP[l.g].nom}</span><span class="rc-quand">${TYPE_RECAP[l.g].quand}${l.suite ? ' (suite)' : ''}</span></td></tr>`;
-      if (l.st) return `<tr class="rc-st rc-${l.st}" data-rc-st="${l.st}"><td colspan="2">Sous-total ${TYPE_RECAP[l.st].nom.toLowerCase()}</td><td class="d"></td></tr>`;
-      if (l.total) return `<tr class="total" data-rc-tot="${l.total}"><td colspan="2">${l.total === 'mois' ? 'Total par mois' : 'À payer une fois'}</td><td class="d"></td></tr>`;
+      if (l.g) return `<tr class="rc-g rc-${l.g}"><td colspan="3">${tuileRecap(l.g)}<span class="rc-titre">${TYPE_RECAP[l.g].nom}</span><span class="rc-quand">${l.quand || TYPE_RECAP[l.g].quand}${l.suite ? ' (suite)' : ''}</span></td></tr>`;
+      if (l.st) return `<tr class="rc-st rc-${l.st}" data-rc-st="${l.st}" data-rc-p="${l.per}"><td colspan="2">Sous-total ${TYPE_RECAP[l.st].nom.toLowerCase()}${l.plusieurs ? ', ' + QUAND[l.per] : ''}</td><td class="d"></td></tr>`;
+      if (l.total) return `<tr class="total" data-rc-tot="${l.total}"><td colspan="2">${TOTAL_NOM[l.total]}</td><td class="d"></td></tr>`;
       if (l.autres) return `<tr><td colspan="3">… et ${l.autres} autre${l.autres > 1 ? 's' : ''} élément${l.autres > 1 ? 's' : ''}</td></tr>`;
       const it = RECAP_LIGNES.get(l.cle), T = TYPE_RECAP[it.type];
       const pastille = it.fixe
@@ -1160,14 +1237,16 @@ function tableRecap(lignes, x) {
         : `<button type="button" class="rc-pastille rc-${it.type}" data-rc-ligne="${esc(it.cle)}" title="${T.nom} : cliquez pour changer le type" aria-label="Type : ${T.nom}. Changer le type"></button>`;
       const q = it.fixe ? '' : '<span class="champ" data-u="0" data-rz="q">[Qté]</span>';
       const p = it.fixe ? '' : '<span class="champ" data-u="0" data-rz="p">[Prix]</span><span class="rc-u"></span>';
-      return `<tr class="rc-l" data-rc="${esc(it.cle)}"><td>${pastille}<span class="rc-n">${esc(couper(it.nom, larg, POLICE_RECAP))}</span></td><td class="d">${q}</td><td class="d"${it.fixe ? ' data-rc-fixe' : ''}>${p}</td></tr>`;
+      const per = periode(it), choix = it.fixe ? '' : `<span class="rc-per ecran-seul" role="group" aria-label="Paiement de « ${esc(it.nom)} »">`
+        + CHOIX_PER.map(([c, t, titre]) => `<button type="button" data-rc-per="${c}" data-rc-cle="${esc(it.cle)}" aria-pressed="${c === per}" title="${titre}">${t}</button>`).join('') + '</span>';
+      return `<tr class="rc-l" data-rc="${esc(it.cle)}"><td${it.fixe ? '' : ` class="avec-per" title="${esc(it.nom)}"`}>${pastille}<span class="rc-n">${esc(couper(it.nom, larg, POLICE_RECAP))}</span>${choix}</td><td class="d">${q}</td><td class="d"${it.fixe ? ' data-rc-fixe' : ''}>${p}</td></tr>`;
     }).join('')
     + '</tbody></table>';
 }
 function rendreRecap(P, N) {
   const cols = RECAP_PAGES[P.recap] || [[], []];
   const no = N.no.recap ? `<span class="no t">${pad(N.no.recap)}</span>` : '';
-  const forme = cols.map(c => c.map(l => { const it = l.cle && RECAP_LIGNES.get(l.cle); return it ? [it.cle, it.type, it.nom, !!it.fixe] : l; }));
+  const forme = cols.map(c => c.map(l => { const it = l.cle && RECAP_LIGNES.get(l.cle); return it ? [it.cle, it.type, periode(it), it.nom, !!it.fixe] : l; }));
   const sig = JSON.stringify([no, forme, document.fonts.check(POLICE_RECAP)]);
   // Pendant une saisie dans le tableau, on ne le redessine pas (la zone disparaîtrait sous les doigts) : il le sera à la fin de la saisie.
   const enSaisie = document.activeElement && document.activeElement._rc && P.el.contains(document.activeElement);
@@ -1192,14 +1271,63 @@ function rendreRecap(P, N) {
     if (!it) continue;
     Object.assign(z, z._rq ? {_lire: it.lireQ, _ecrire: it.ecrireQ} : {_lire: it.lireP, _ecrire: it.ecrireP});
     rendreUnite(z);
-    if (!z._rq) z.nextElementSibling.textContent = valeurP(it) != null && /\d/.test(z.textContent) ? suffixeRecap(it.type) : '';
+    if (!z._rq) z.nextElementSibling.textContent = valeurP(it) != null && /\d/.test(z.textContent) ? SUFFIXE[periode(it)] : '';
   }
-  for (const td of $$('[data-rc-fixe]', P.el)) { const it = RECAP_LIGNES.get(td.parentElement.dataset.rc); if (it) td.textContent = montantRecap(it.n, it.type); }
+  for (const td of $$('[data-rc-fixe]', P.el)) { const it = RECAP_LIGNES.get(td.parentElement.dataset.rc); if (it) td.textContent = montantRecap(it.n, periode(it)); }
   for (const tr of $$('[data-rc-st], [data-rc-tot]', P.el)) {
-    const T = tr.dataset.rcSt || (tr.dataset.rcTot === 'mois' ? 'location' : 'achat'), n = RECAP_SOMMES[tr.dataset.rcSt || tr.dataset.rcTot];
-    tr.cells[1].textContent = n == null ? '' : montantRecap(n, T);
+    const p = tr.dataset.rcP || tr.dataset.rcTot, s = tr.dataset.rcSt ? RECAP_SOMMES[tr.dataset.rcSt] : RECAP_SOMMES.total;
+    const n = s && s[p] != null ? s[p] : null;
+    tr.cells[1].textContent = n == null ? '' : montantRecap(n, p);
     tr.classList.toggle('rc-sans', n == null);
   }
+}
+// Par mois, par an ou achat, d'un clic sur la ligne du récapitulatif. « Achat » range la ligne dans le bloc Achat ; par mois ou par an,
+// une ligne achetée repasse dans son type d'origine (ou en location). Notre offre, le comparatif et les flèches des pages suivent.
+function choisirPeriode(cle, c) {
+  const it = RECAP_LIGNES.get(cle);
+  if (!it || it.fixe || periode(it) === c) return;
+  let T = it.type;
+  if (c === 'fois') T = 'achat';
+  else if (T === 'achat') T = it.defaut !== 'achat' ? it.defaut : 'location';
+  if (T === it.defaut) delete S.recap.types[cle]; else S.recap.types[cle] = T;
+  if (c === 'an') S.recap.an[cle] = true; else delete S.recap.an[cle];
+  changer();
+  message(`« ${it.nom} » : ${c === 'fois' ? 'achat, payé une fois' : TYPE_RECAP[T].nom.toLowerCase() + (T === 'abonnement' ? ' payé ' : ' payée ') + QUAND[c]}.`);
+  const b = [...$$('[data-rc-per]')].find(x => x.dataset.rcCle === cle && x.dataset.rcPer === c);
+  if (b) b.focus({preventScroll: true});
+}
+// « Notre offre » : la location, les abonnements ou la maintenance par mois ou par an. Le prix calculé passe d'une période à l'autre
+// (× 12 ou ÷ 12), un prix tapé à la main aussi.
+function choisirPeriodeOffre(k, an) {
+  if (!OFFRE_PERIODE.includes(k) || !!OFFRE_AN[k] === an) return;
+  S.offre.an[k] = an;
+  const P = page(NOM_OFFRE), z = P && P.unites.get(OFFRE.prix[k]);
+  const v = z && Object.prototype.hasOwnProperty.call(S.valeurs, z._cle) ? prixDe(S.valeurs[z._cle]) : null;
+  if (v) S.valeurs[z._cle] = fmt(Math.round((an ? v * 12 : v / 12) * 100) / 100);
+  changer();
+  message(`${NOMS_OFFRE[k]} : prix HT ${an ? 'par an' : 'par mois'}. Le comparatif et le récapitulatif suivent.`);
+}
+// La petite flèche à côté d'un prix tapé dans une page (03/12/2026, demande d'Ilian : « une toute petite flèche à côté du prix qui nous
+// laisse choisir si c'est de l'achat ou de la location ») : achat, location par mois ou par an. Elle range la ligne dans le récapitulatif
+// et dans « Notre offre ». Posée en absolu, elle ne prend pas de place dans la slide, et elle ne sort pas dans le PDF.
+const CHEVRON = '<svg viewBox="0 0 24 24" width="9" height="9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const libelleFleche = it => it.type === 'achat' ? 'achat' : it.type === 'location' ? (parAn(it) ? 'loc./an' : 'loc./mois') : TYPE_RECAP[it.type].nom.toLowerCase() + (parAn(it) ? '/an' : '');
+function majFleches() {
+  const vues = new Set();
+  for (const it of RECAP_LIGNES.values()) {
+    const a = it.ancre;
+    if (!a || !a.isConnected) continue;
+    let b = a.nextElementSibling;
+    if (!b || !b.classList.contains('fl-type')) { b = document.createElement('button'); b.type = 'button'; b.className = 'fl-type ecran-seul'; b.dataset.choix = 'achat location location-an'; a.after(b); }
+    const l = libelleFleche(it), h = esc(l) + CHEVRON;
+    if (b.innerHTML !== h) b.innerHTML = h;
+    b.dataset.rcLigne = it.cle;
+    b.title = 'Achat, location par mois ou par an';
+    b.setAttribute('aria-label', `« ${it.nom} » : ${l}. Changer`);
+    b.hidden = false;
+    vues.add(b);
+  }
+  for (const b of $$('.fl-type')) if (!vues.has(b)) b.hidden = true;
 }
 // Le type d'une ligne se change d'un clic sur sa pastille : un petit menu propose les quatre types.
 let MENU_TYPE = null;
@@ -1211,22 +1339,33 @@ function ouvrirMenuType(bouton) {
   const m = document.createElement('div');
   m.className = 'rc-menu';
   m.setAttribute('role', 'menu');
-  m.innerHTML = `<div class="rc-menu-t">${esc(it.nom)}</div>` + TYPES_RECAP.map(T => `<button type="button" role="menuitemradio" aria-checked="${T === it.type}" data-rc-choix="${T}">${tuileRecap(T)}<span><b>${TYPE_RECAP[T].nom}</b><i>${TYPE_RECAP[T].quand}</i></span></button>`).join('');
+  // Choix proposés : ceux de la flèche à côté d'un prix (achat, location par mois, par an), sinon les quatre types (la période se
+  // choisit à côté, dans la ligne du récapitulatif).
+  const choix = (bouton.dataset.choix || 'achat location abonnement maintenance').split(' ');
+  m._fleche = choix.includes('location-an');
+  const actuel = m._fleche && it.type === 'location' && parAn(it) ? 'location-an' : it.type;
+  m.innerHTML = `<div class="rc-menu-t">${esc(it.nom)}</div>` + choix.map(C => { const T = C === 'location-an' ? 'location' : C, quand = C === 'location-an' ? 'par an' : TYPE_RECAP[T].quand;
+    return `<button type="button" role="menuitemradio" aria-checked="${C === actuel}" data-rc-choix="${C}">${tuileRecap(T)}<span><b>${TYPE_RECAP[T].nom}</b><i>${quand}</i></span></button>`; }).join('');
   m._cle = cle;
   document.body.append(m);
   const r = bouton.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(r.left - 8, innerWidth - m.offsetWidth - 8)) + 'px';
   m.style.top = (r.bottom + 6 + m.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - m.offsetHeight - 6) : r.bottom + 6) + 'px';
   MENU_TYPE = m;
-  m.querySelector('[aria-checked="true"]').focus();
+  (m.querySelector('[aria-checked="true"]') || m.querySelector('[data-rc-choix]')).focus();
 }
 function choisirType(T) {
-  const cle = MENU_TYPE && MENU_TYPE._cle, it = cle && RECAP_LIGNES.get(cle);
+  const cle = MENU_TYPE && MENU_TYPE._cle, it = cle && RECAP_LIGNES.get(cle), fleche = MENU_TYPE && MENU_TYPE._fleche;
   fermerMenuType();
+  // La flèche d'une page choisit aussi la période (location par mois ou par an) ; la pastille garde celle de la ligne, sauf pour l'achat.
+  const an = fleche ? T === 'location-an' : T !== 'achat' && parAn(it);
+  if (T === 'location-an') T = 'location';
   if (!it || !TYPES_RECAP.includes(T)) return;
+  const avant = it.type + parAn(it);
   if (T === it.defaut) delete S.recap.types[cle]; else S.recap.types[cle] = T;
+  if (an) S.recap.an[cle] = true; else delete S.recap.an[cle];
   changer();
-  if (T !== it.type) message(`« ${it.nom} » passe en ${TYPE_RECAP[T].nom.toLowerCase()}.`);
+  if (T + an !== avant) message(`« ${it.nom} » passe en ${T === 'achat' ? 'achat' : TYPE_RECAP[T].nom.toLowerCase() + (T === 'abonnement' ? ' payé ' : ' payée ') + (an ? 'par an' : 'par mois')}.`);
 }
 
 function rendreUnite(u) {
@@ -1339,8 +1478,9 @@ function afficher() {
 }
 // Les solutions cochées « Ajouter au comparatif », dans l'ordre de la propal.
 const solutionsAjoutees = () => AJOUTS.filter(a => partieVisible(a.m, a.pt) && S.ajouts[a.cle] && S.ajouts[a.cle].on).map(a => {
-  const v = S.ajouts[a.cle], prix = nombre(v.prix);
-  return {m: a.m, nom: (v.nom || '').trim() || a.pt.titre, prix: prix || 0, aff: prix == null ? 'Inclus' : null};
+  const v = S.ajouts[a.cle], prix = nombre(v.prix), k = 'aj|' + a.cle, T = S.recap.types[k] || 'abonnement';
+  const an = T !== 'achat' && !!S.recap.an[k];                       // payé par an : le comparatif garde le prix par an et le dit
+  return {m: a.m, nom: (v.nom || '').trim() || a.pt.titre, prix: prix == null ? 0 : prix, aff: prix == null ? 'Inclus' : null, achat: T === 'achat', an};
 });
 /* ---------- cases qui retirent un bloc du PDF (01/12/2026, notes d'Ilian) ----------
    Dans le site, ce qui n'est pas coché reste visible mais grisé, pour pouvoir le cocher. Pour le PDF (et l'impression), agencer(true)
@@ -1395,12 +1535,15 @@ function agencerComparatif(pdf) {
     tr.classList.toggle('hors-pdf', pdf && !montant);
     const s = tr.querySelector('.type-comp');
     if (s && COMP.gc.includes(u)) {
-      const ach = contenu && enAchat(u);
-      s.textContent = ach ? 'achat' : 'par mois';
+      // Par mois (écran seulement, l'en-tête le dit déjà), par an ou achat (tous deux imprimés). Un clic passe au suivant.
+      const ach = contenu && enAchat(u), an = contenu && !ach && enAn(u);
+      s.textContent = ach ? 'achat' : an ? 'par an' : 'par mois';
       s.classList.toggle('achat', ach);
-      s.classList.toggle('ecran-seul', !ach);
-      s.setAttribute('aria-pressed', String(ach));
-      s.title = ach ? 'Payé une fois, à l’achat. Cliquer pour revenir à un prix par mois.' : 'Prix par mois. Cliquer pour passer en achat (payé une fois).';
+      s.classList.toggle('an', an);
+      s.classList.toggle('ecran-seul', !ach && !an);
+      s.setAttribute('aria-pressed', String(ach || an));
+      s.title = ach ? 'Payé une fois, à l’achat. Cliquer pour revenir à un prix par mois.'
+        : an ? 'Prix par an (un douzième dans le total par mois). Cliquer pour passer en achat.' : 'Prix par mois. Cliquer pour passer à un prix par an.';
     }
   }
   // L'encadré « Vous économisez … » ne sort pas sans économie (pas encore calculée, ou Green Cube plus cher) : il aurait des trous.
@@ -1414,12 +1557,18 @@ function modeExport(on) {
 }
 // Par mois ou à l'achat (03/12/2026) : le choix suit la ligne calculée qu'une ligne montre, sinon la ligne elle-même.
 function cleType(d) { const a = page(NOM_COMPARATIF).unites.get(d); return S.comp.remplace[a._cle] || LIGNE_AUTO.get(a._cle) || a._cle; }
-const enAchat = d => !!S.comp.achats[cleType(d)];
+const enAchat = d => { const k = cleType(d); return Object.prototype.hasOwnProperty.call(S.comp.achats, k) ? !!S.comp.achats[k] : LIGNE_ACHAT.has(k); };
+const enAn = d => { if (enAchat(d)) return false; const k = cleType(d); return Object.prototype.hasOwnProperty.call(S.comp.ans, k) ? !!S.comp.ans[k] : LIGNE_AN.has(k); };
+// Un clic : par mois → par an → achat → par mois.
 function basculerTypeComp(d) {
   const k = cleType(d), nom = texte(page(NOM_COMPARATIF).unites.get(d)) || 'La ligne';
-  if (S.comp.achats[k]) delete S.comp.achats[k]; else S.comp.achats[k] = true;
+  const apres = {mois: 'an', an: 'achat', achat: 'mois'}[enAchat(d) ? 'achat' : enAn(d) ? 'an' : 'mois'];
+  const ach = apres === 'achat', an = apres === 'an';
+  if (ach === LIGNE_ACHAT.has(k)) delete S.comp.achats[k]; else S.comp.achats[k] = ach;
+  if (!ach) { if (an === LIGNE_AN.has(k)) delete S.comp.ans[k]; else S.comp.ans[k] = an; }
   changer();
-  message(S.comp.achats[k] ? `« ${nom} » passe en achat : payé une fois, hors du total par mois, déduit de l’économie sur plusieurs années.` : `« ${nom} » repasse en prix par mois.`, false, 5000);
+  message(ach ? `« ${nom} » passe en achat : payé une fois, hors du total par mois, déduit de l’économie sur plusieurs années.`
+    : an ? `« ${nom} » passe en prix par an : il compte pour un douzième dans le total par mois.` : `« ${nom} » repasse en prix par mois.`, false, 5000);
 }
 document.addEventListener('click', e => { const s = e.target.closest && e.target.closest('[data-type-comp]'); if (s) basculerTypeComp(+s.dataset.typeComp); });
 document.addEventListener('keydown', e => { const s = e.target.closest && e.target.closest('[data-type-comp]'); if (s && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); basculerTypeComp(+s.dataset.typeComp); } });
@@ -2011,6 +2160,8 @@ document.addEventListener('click', e => {
   if (a.vue) montrer(a.vue);
   else if (a.rcLigne) ouvrirMenuType(t);
   else if (a.rcChoix) choisirType(a.rcChoix);
+  else if (a.rcPer) choisirPeriode(a.rcCle, a.rcPer);
+  else if (a.offrePer) choisirPeriodeOffre(a.offrePer, a.per === 'an');
   else if (a.action === 'pdf') telechargerPDF();
   else if (a.action === 'fichier') { if (S) exporter(S); else message('Ouvrez ou créez d’abord une propal.', true); }
   else if (a.action === 'nouvelle') ouvrir(nouvelle());
