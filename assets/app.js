@@ -252,8 +252,8 @@ function construire() {
       if (!/\d/.test(n.nodeValue) || n.parentElement.closest('.champ, [data-image], .besoin-no')) continue;   // les numéros des besoins (01) se calculent à part
       if (P.produit && n.parentElement.classList.contains('sn')) { P.snFiche = n; continue; }
       // (le numéro d'une étape, « 03 Nous vous l'expédions » dans Office (.tt) ou « 03 Le pare-feu bloque » dans la Cybersécurité (.ch),
-  // n'est pas un numéro de partie : il ne change pas)
-      P.textes.push({n, orig: n.nodeValue, lab: !!n.parentElement.closest('.lab, .no, .dans .l b, [data-sous-partie] > .ol') && !n.parentElement.closest('.tt, .ch')});
+  // n'est pas un numéro de partie : il ne change pas ; pas plus que « 03 Starlink » dans « Internet et secours » de l'Opérateur télécom (.sec-l))
+      P.textes.push({n, orig: n.nodeValue, lab: !!n.parentElement.closest('.lab, .no, .dans .l b, [data-sous-partie] > .ol') && !n.parentElement.closest('.tt, .ch, .sec-l')});
     }
     planches.append(art);
     PAGES.push(P);
@@ -946,7 +946,7 @@ function calculer() {
 // sinon, quand ce texte ne dit rien seul (« Proposée », « Retenu »…), le titre de son bloc.
 const propre = t => String(t || '').replace(/\s+/g, ' ').trim();
 const MOTS_SEULS = /^(proposée?s?|retenue?s?|option retenue|compris dans l’offre|oui|non)$/i;
-const BLOC_CASE = '.it, .cv, .tc, .dem, tr';
+const BLOC_CASE = '.it, .cv, .tc, .dem, tr, .carte.ph';   // .carte.ph : téléphones et casques de l'Opérateur télécom (03/12/2026)
 function nomCase(cb) {
   if (cb.dataset.recap) return cb.dataset.recap === '-' ? '' : cb.dataset.recap;
   const l = cb.parentElement && cb.parentElement.matches('.coche') ? propre(cb.parentElement.textContent) : '';
@@ -1748,7 +1748,8 @@ function ouvrir(p) {
 
 /* ---------- saisie dans les slides ---------- */
 function enregistrerValeur(u, brutTexte, fin) {
-  const t = brutTexte.replace(/\s+/g, ' ').trim();
+  // Les retours à la ligne (un produit par ligne) restent ; les autres blancs se resserrent.
+  const t = brutTexte.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
   const vide = !t || t === u._phTexte;
   // Une zone du récapitulatif écrit dans sa ligne, ou dans la page d'où viennent sa quantité et son prix (03/12/2026).
   if (u._ecrire) { u._ecrire(vide ? '' : t); changer(); return; }
@@ -2222,7 +2223,16 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && t.matches('#p-bundle [data-autre-champ]')) { e.preventDefault(); ajouterAutre(); return; }
   if (e.key === 'Enter' && t.matches('#p-bundle [data-bundle-nom]')) { e.preventDefault(); enregistrerBundle(); return; }
   if (t.matches('.slide .champ[data-u]')) {
-    if (e.key === 'Enter') { e.preventDefault(); t.blur(); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      // Entrée juste après un produit choisi dans la liste : une ligne en dessous pour un autre produit (03/12/2026).
+      // Entrée une deuxième fois, sur la ligne vide, valide.
+      if (proposable(t) && t._choisi && t.textContent === t._choisi) {
+        if (tient(t, t.textContent + '\nX')) { t._choisi = null; caretFin(t); document.execCommand('insertText', false, '\n'); return; }
+        message('Plus de place pour un autre produit dans cet emplacement.', true, 4000);
+      }
+      t.blur();
+    }
     else if (e.key === 'Escape') { t.textContent = t._avant; t._modifie = false; t.blur(); }
   } else if (t.matches('.slide .cb[data-u], .slide [data-image]') && (e.key === ' ' || e.key === 'Enter')) {
     e.preventDefault();
@@ -2717,10 +2727,16 @@ function chercherProduits(q) {
   return res.sort((a, b) => b[0] - a[0] || a[1].nom.localeCompare(b[1].nom, 'fr')).slice(0, 6).map(x => x[1]);
 }
 // Le morceau en cours : ce qui suit la dernière virgule (« Installation, caméra » propose des caméras).
-function morceau(t) { const j = t.lastIndexOf(','); return {avant: j < 0 ? '' : t.slice(0, j + 1).trimEnd() + ' ', q: t.slice(j + 1).trim()}; }
+function morceau(t) {
+  t = t.replace(/\s+$/, '');                                            // le navigateur laisse un retour à la ligne en fin de zone
+  const j = Math.max(t.lastIndexOf(','), t.lastIndexOf('\n'));           // une virgule ou un retour à la ligne commence un autre produit
+  return {avant: j < 0 ? '' : t[j] === '\n' ? t.slice(0, j + 1) : t.slice(0, j + 1).trimEnd() + ' ', q: t.slice(j + 1).trim()};
+}
 // Un produit tient-il dans l'emplacement ? On l'essaie le temps d'une mesure, puis on remet le texte et le curseur.
 function tient(u, texte) {
-  const t0 = u.textContent, sel = getSelection(), off = sel.anchorNode && u.contains(sel.anchorNode) ? sel.anchorOffset : null;
+  const t0 = u.textContent, sel = getSelection();
+  let off = null;                                                        // position du curseur dans tout le texte (plusieurs nœuds possibles)
+  if (sel.anchorNode && u.contains(sel.anchorNode)) { const r0 = document.createRange(); r0.setStart(u, 0); r0.setEnd(sel.anchorNode, sel.anchorOffset); off = r0.toString().length; }
   u.textContent = texte;
   const x = exces(u);
   u.textContent = t0;

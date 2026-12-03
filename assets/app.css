@@ -433,3 +433,5 @@ html.export-pdf .slide table.recap-tb tr.rc-sans{display:none}
 .minis-fermees .minis-liste,.minis-fermees .minis-titre{display:none}
 .minis-fermees .minis-tete{justify-content:center;padding:16px 0;border-bottom:0}
 .minis-fermees .minis-bascule{writing-mode:vertical-rl;transform:rotate(180deg);font-size:13px}
+
+.slide .champ[data-u]{white-space:pre-line}
