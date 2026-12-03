@@ -1762,6 +1762,10 @@ function enregistrerValeur(u, brutTexte, fin) {
     figerLigne(u);
     if (vide) delete S.valeurs[u._cle];
     else S.valeurs[u._cle] = t;
+    // Un prix tapé dans « Maintenance » (Notre offre) coche « Avec contrat de maintenance » dans le panneau (03/12/2026).
+    if (!vide && u._page.nom === NOM_OFFRE && +u.dataset.u === OFFRE.prix.maintenance && nombre(t) > 0 && S.maintenance !== 'oui') {
+      S.maintenance = 'oui'; delete S.cases[page(NOM_OFFRE).unites.get(OFFRE.retenue.maintenance)._cle]; remplirInfos();
+    }
   }
   changer();
 }
