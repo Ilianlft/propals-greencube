@@ -41,10 +41,10 @@ button,input,select{font:inherit;color:inherit}
 
 /* ---------- panneau de gauche ---------- */
 .panneau{overflow:auto;background:var(--pap);border-right:1px solid var(--ligne);padding:4px 22px 80px}
-.bloc{padding:20px 0 22px;border-bottom:1px solid var(--ligne)}
-.bloc:last-child{border-bottom:0}
-.bloc h2{display:flex;align-items:baseline;gap:10px;margin:0 0 14px;font-family:"Sofia Sans Condensed Black";font-weight:400;font-size:21px;line-height:1;text-transform:uppercase;color:var(--noir)}
-.bloc h2 .no{font-family:"Sofia Sans Condensed Light";font-size:22px;color:var(--oli)}
+#panneau .bloc{padding:20px 0 22px;border-bottom:1px solid var(--ligne)}
+#panneau .bloc:last-child{border-bottom:0}
+#panneau .bloc h2{display:flex;align-items:baseline;gap:10px;margin:0 0 14px;font-family:"Sofia Sans Condensed Black";font-weight:400;font-size:21px;line-height:1;text-transform:uppercase;color:var(--noir)}
+#panneau .bloc h2 .no{font-family:"Sofia Sans Condensed Light";font-size:22px;color:var(--oli)}
 .aide{margin:-4px 0 12px;font-size:12.5px;color:var(--gris)}
 .champ-form{display:block;margin:0 0 10px}
 .champ-form span{display:block;font-family:"Sofia Sans Condensed";font-weight:700;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--gris);margin-bottom:2px}
@@ -228,7 +228,35 @@ body.glisse-page{user-select:none;-webkit-user-select:none}
 /* Page « Récapitulatif » (02/12/2026) : deux tableaux côte à côte, un groupe par solution et par partie. */
 .slide table.recap-tb{table-layout:fixed}
 .slide table.recap-tb td{height:28px;white-space:nowrap;overflow:hidden}
-.slide table.recap-tb tr.rc-g td{height:30px;padding-top:8px;vertical-align:bottom;font-family:"Sofia Sans Condensed ExtraBold";font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--oli);border-bottom:1.5px solid var(--oli)}
+/* Récapitulatif rangé par type (03/12/2026) : achat, location, abonnement, maintenance. Quatre couleurs de la charte, du plus foncé
+   au plus clair (vert profond, olive, citron, blanc cerclé), un picto Lucide et le nom du type : on s'y repère même en noir et blanc. */
+.slide table.recap-tb tr.rc-g td{height:34px;padding:8px 0 5px;vertical-align:bottom;white-space:nowrap;border-bottom:2px solid var(--vp)}
+.slide table.recap-tb tr.rc-g.rc-location td{border-bottom-color:var(--oli)}
+.slide table.recap-tb tr.rc-g.rc-abonnement td{border-bottom-color:var(--cit)}
+.slide table.recap-tb tr.rc-g.rc-maintenance td{border-bottom-color:var(--gris)}
+.rc-tuile{display:inline-block;position:relative;flex:none;width:22px;height:22px;border-radius:5px;box-sizing:border-box;vertical-align:middle;margin-right:9px}
+.rc-tuile img{position:absolute;left:4px;top:4px;width:14px;height:14px}
+.rc-tuile.rc-maintenance img{left:2.5px;top:2.5px}
+.rc-tuile.rc-achat,.rc-pastille.rc-achat{background:#0e2725}
+.rc-tuile.rc-location,.rc-pastille.rc-location{background:#798d1a}
+.rc-tuile.rc-abonnement,.rc-pastille.rc-abonnement{background:#b4c946}
+.rc-tuile.rc-maintenance,.rc-pastille.rc-maintenance{background:#fff;border:1.5px solid #0e2725}
+.slide .rc-titre{font-family:"Sofia Sans Condensed ExtraBold";font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--encre);vertical-align:middle}
+.slide .rc-quand{font-family:"Montserrat";font-size:12px;color:var(--gris);margin-left:10px;vertical-align:middle}
+.slide .rc-pastille{display:inline-block;position:relative;width:10px;height:10px;margin:0 10px 0 0;padding:0;border:0;border-radius:2px;box-sizing:border-box;vertical-align:middle;-webkit-appearance:none;appearance:none;font:inherit}
+.slide button.rc-pastille{cursor:pointer}
+.slide button.rc-pastille::after{content:"";position:absolute;left:-7px;top:-7px;right:-7px;bottom:-7px}
+.slide button.rc-pastille:hover,.slide button.rc-pastille:focus-visible{outline:2px solid #b4c946;outline-offset:2px}
+.slide table.recap-tb tr.rc-st td{height:30px;border-top:1px solid var(--fil);border-bottom:none;font-family:"Sofia Sans Condensed ExtraBold";font-size:14px;letter-spacing:.04em;text-transform:uppercase;color:var(--encre)}
+.slide table.recap-tb .rc-u{white-space:nowrap}
+html.export-pdf .slide table.recap-tb tr.rc-sans{display:none}
+.rc-menu{position:fixed;z-index:3000;min-width:220px;padding:6px;background:#fff;border:1px solid #cfd0c5;border-radius:10px;box-shadow:0 10px 24px hsla(0,0%,0%,.18);font-family:"Montserrat",sans-serif}
+.rc-menu-t{max-width:240px;padding:6px 8px 8px;font-size:12px;color:#56625f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-menu button{display:flex;align-items:center;width:100%;padding:7px 8px;border:0;border-radius:7px;background:none;font:inherit;color:#1d2a28;text-align:left;cursor:pointer}
+.rc-menu button:hover,.rc-menu button:focus-visible{background:#f1f1ea;outline:none}
+.rc-menu button[aria-checked="true"]{background:#eef2d6}
+.rc-menu b{display:block;font-size:13px;font-weight:600}
+.rc-menu i{display:block;font-size:11px;font-style:normal;color:#56625f}
 .slide table.recap-tb tr.total td{height:40px}
 
 /* ---------- bibliothèque ---------- */

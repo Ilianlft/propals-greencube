@@ -51,8 +51,25 @@ const PAR_PAGE = 10, NB_PAGES_BUNDLE = 6, MAX_AUTRES = 20;
 // Deux colonnes par page ; au-delà, des pages « (suite) ».
 const RECAP = {cle: 'recap', type: 'recap', titre: 'Récapitulatif', court: 'Récapitulatif'};
 const NB_PAGES_RECAP = 4;
-const NOTE_RECAP = 'Cette page se remplit toute seule et sort toujours en fin de propal. Tout ce qui est coché dans la propal y arrive : les cases des pages (câblage, types de caméras, démarches…), le matériel de « Le matériel proposé » avec ses quantités, les options cochées dans le bandeau au-dessus d’une page (« Ajouter au récapitulatif »), le matériel du bloc 5, les fiches produits, les solutions ajoutées au comparatif et les formules retenues dans « Notre offre ». Une page retirée du PDF n’y compte pas. Rien de coché : la page ne sort pas dans le PDF.';
-let RECAP_PAGES = [[[], []]], RECAP_PRIX = false, RECAP_NB = 0;
+const NOTE_RECAP = 'Cette page se remplit toute seule et sort toujours en fin de propal. Tout ce qui est coché dans la propal y arrive, rangé en quatre blocs : achat, location, abonnement, maintenance. Le type de chaque ligne est choisi par le site : un clic sur la pastille de couleur à gauche de la ligne le change. La quantité et le prix se tapent dans la ligne ; quand ils viennent d’une page (liste du matériel, solution ajoutée au comparatif, bloc 5), la saisie y retourne aussi. Les sous-totaux remplissent « Notre offre » (sauf les solutions ajoutées au comparatif, qui y ont déjà leur ligne) ; un prix tapé à la main dans « Notre offre » revient ici en une ligne, ou en « Ajustement du prix ». Une page retirée du PDF n’y compte pas. Rien de coché : la page ne sort pas dans le PDF.';
+let RECAP_PAGES = [[[], []]], RECAP_NB = 0, RECAP_LIGNES = new Map(), RECAP_SOMMES = {}, RECAP_MANQUE = {prix: 0, qte: 0};
+// Les quatre types du récapitulatif (03/12/2026) : chacun sa couleur (du plus foncé au plus clair : vert profond, olive, citron,
+// blanc cerclé), son picto Lucide (licence ISC : tag, calendar-clock, refresh-cw, wrench) et sa façon de payer.
+const TYPES_RECAP = ['achat', 'location', 'abonnement', 'maintenance'];
+const TYPE_RECAP = {
+  achat: {nom: 'Achat', quand: 'payé une fois', mois: false},
+  location: {nom: 'Location', quand: 'par mois', mois: true},
+  abonnement: {nom: 'Abonnement', quand: 'par mois', mois: true},
+  maintenance: {nom: 'Maintenance', quand: 'par mois', mois: true},
+};
+const LUCIDE_RECAP = {
+  achat: '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="C"/>',
+  location: '<path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h5"/><path d="M17.5 17.5 16 16.3V14"/><circle cx="16" cy="16" r="6"/>',
+  abonnement: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  maintenance: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/>',
+};
+const PICTO_RECAP = {achat: '#b4c946', location: '#ffffff', abonnement: '#010506', maintenance: '#0e2725'};
+const ICONES_RECAP = Object.fromEntries(TYPES_RECAP.map(T => [T, 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="${PICTO_RECAP[T]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${LUCIDE_RECAP[T].replace('fill="C"', `fill="${PICTO_RECAP[T]}"`)}</svg>`)]));
 // Le matériel ajouté à la main n'a pas de photo : un picto Lucide « package » (licence ISC), en noir sur l'aplat citron.
 const PICTO_COLIS = 'data:image/png;base64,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';
 const PRODUITS = new Set(FICHES ? FICHES.slides.map(s => s.data.produit).filter(Boolean) : []);
@@ -124,6 +141,7 @@ function nouvelle() {
     modules: Object.fromEntries(MODULES.map(m => [m.cle, {on: false, parties: {}}])),
     maintenance: '', retirees: {}, valeurs: {}, cases: {}, images: {}, ajouts: {}, fiches: {},
     options: {},                                    // les options cochées dans le bandeau d'une page (clé de la page → true), 02/12/2026
+    recap: {types: {}},                             // le type choisi à la main pour une ligne du récapitulatif (clé de la ligne → achat, location…), 03/12/2026
     bundle: {on: false, items: {}, autres: []},    // items : produit → quantité ; autres : matériel hors fiches, sans photo
     ordre: null,                                    // l'ordre des pages quand le commercial en a déplacé
     // Le comparatif (01/12/2026) : les lignes calculées que le commercial a retirées (« gc:Maintenance », « auj:Wi-Fi (Orange) »…)
@@ -137,6 +155,8 @@ function normaliser(p) {
   o.infos = Object.assign(nouvelle().infos, (p && p.infos) || {});
   o.modules = Object.assign(nouvelle().modules, (p && p.modules) || {});
   for (const k of ['retirees', 'valeurs', 'cases', 'images', 'ajouts', 'fiches', 'defauts', 'options']) if (!o[k] || typeof o[k] !== 'object') o[k] = {};
+  const rt = p && p.recap && p.recap.types && typeof p.recap.types === 'object' ? p.recap.types : {};
+  o.recap = {types: Object.fromEntries(Object.entries(rt).filter(([, v]) => TYPES_RECAP.includes(v)))};
   o.bundle = nettoyerBundle(p && p.bundle);
   o.ordre = Array.isArray(o.ordre) ? o.ordre.filter(k => typeof k === 'string') : null;
   const c = p && p.comp && typeof p.comp === 'object' ? p.comp : {};
@@ -229,7 +249,8 @@ function construire() {
       const n = w.currentNode;
       if (!/\d/.test(n.nodeValue) || n.parentElement.closest('.champ, [data-image], .besoin-no')) continue;   // les numéros des besoins (01) se calculent à part
       if (P.produit && n.parentElement.classList.contains('sn')) { P.snFiche = n; continue; }
-      P.textes.push({n, orig: n.nodeValue, lab: !!n.parentElement.closest('.lab, .no, .dans .l b, [data-sous-partie] > .ol')});
+      // (le numéro d'une étape, « 03 Nous vous l'expédions » dans Office, n'est pas un numéro de partie : il ne change pas)
+      P.textes.push({n, orig: n.nodeValue, lab: !!n.parentElement.closest('.lab, .no, .dans .l b, [data-sous-partie] > .ol') && !n.parentElement.closest('.tt')});
     }
     planches.append(art);
     PAGES.push(P);
@@ -279,7 +300,10 @@ function preparerListe(P) {
     return {e, id: /^3\.\d$/.test(no) ? no : null, txt: e.textContent};
   });
   if (lignes.length < 2) return;
-  const cols = dans.style.gridTemplateColumns ? dans.style.gridTemplateColumns.trim().split(/\s+/).length : 2;
+  // Le nombre de colonnes est celui de la page source (style de la page ou feuille de style) : une liste sur une colonne, comme
+  // l'ouverture d'Office (03/12/2026), le reste.
+  const gtc = (dans.style.gridTemplateColumns || getComputedStyle(dans).gridTemplateColumns || '').trim();
+  const cols = !gtc || gtc === 'none' ? 1 : gtc.split(/\s+/).length;
   P.liste = {lignes, cols};
 }
 
@@ -639,6 +663,7 @@ function importerBundle(p) {
 /* ---------- valeurs des zones ---------- */
 function infoDe(u) { const map = u._page.src === GEN && INFOS[u._page.nom]; return map ? map[+u.dataset.u] : null; }
 function brut(u) {
+  if (u._lire) return u._lire();                     // une zone du récapitulatif lit sa ligne (03/12/2026)
   const k = infoDe(u);
   if (k) { const v = S.infos[k]; return v ? {t: DATES.has(k) ? dateFR(v) : v, src: 'info'} : null; }
   if (Object.prototype.hasOwnProperty.call(S.valeurs, u._cle)) return {t: S.valeurs[u._cle], src: 'saisie'};
@@ -664,7 +689,7 @@ function lignesMateriel(P) {
       const c = champ(r, 'Modèle');
       if (!c) continue;
       const modele = val(c), qte = val(champ(r, '0'));
-      if (modele || nombre(qte)) res.push({nom: type + (modele ? ' ' + modele : ''), qte});
+      if (modele || nombre(qte)) res.push({nom: type + (modele ? ' ' + modele : ''), qte, zq: uniteDe(champ(r, '0'))});
     }
     return res;
   }
@@ -675,7 +700,7 @@ function lignesMateriel(P) {
       const cb = col.matches('.op') && col.querySelector('.cb');
       if (!cb || !coche(cb)) return;
       const h = tetes[j] && (tetes[j].querySelector('.T5') || tetes[j]);
-      res.push({nom: 'Enregistreur ' + (h ? h.textContent.trim() : ''), qte: val(champ(r, '0'))});
+      res.push({nom: 'Enregistreur ' + (h ? h.textContent.trim() : ''), qte: val(champ(r, '0')), zq: uniteDe(champ(r, '0'))});
     });
     return res;
   }
@@ -693,7 +718,7 @@ function lignesMateriel(P) {
     const modele = champ(r, 'Modèle');
     const nom = (lab ? sansRenvoi(lab.textContent) : val(modele)) || titre.trim() || 'Équipement';
     const tarif = champ(r, 'Tarif');
-    res.push({nom, qte: val(champ(r, '0')), prix: val(tarif)});
+    res.push({nom, qte: val(champ(r, '0')), prix: val(tarif), zq: uniteDe(champ(r, '0')), zp: uniteDe(tarif)});
   }
   return res;
 }
@@ -775,14 +800,25 @@ function calculer() {
     if (vu) AUTO.set(cible._cle, fmt(somme) + (euroAcote ? '' : NB + '€'));
   });
 
-  // « Notre offre » : les prix se tapent ici. Ce qui se paie par mois et qui est retenu part dans le comparatif ; l'achat se paie une fois, il n'y entre pas.
+  // « Notre offre » : depuis le 03/12/2026, ses prix viennent du récapitulatif, type par type, sans les solutions ajoutées au comparatif,
+  // qui y ont déjà leur ligne ; un prix tapé ici reste celui du commercial. Ce qui se paie par mois et qui est retenu part dans le
+  // comparatif ; l'achat se paie une fois, il n'y entre pas.
+  const lignesR = lignesRecap(pOffre);
   const lignesOffre = [];
   if (pOffre) {
     const prix = u => nombre(texte(pOffre.unites.get(u))), retenu = u => coche(pOffre.unites.get(u));
     const {prix: X, retenue: R} = OFFRE;
+    const duRecap = {};
+    for (const [k, T] of Object.entries(OFFRE_TYPE)) {
+      const s = sommeOffre(lignesR, T), z = pOffre.unites.get(X[k]);
+      duRecap[k] = s != null && !Object.prototype.hasOwnProperty.call(S.valeurs, z._cle);
+      if (s != null && !(k === 'maintenance' && S.maintenance === 'non')) auto(pOffre, X[k], fmt(s));
+    }
     const achat = prix(X.achat), loc = prix(X.location), abo = prix(X.abonnements), mt = prix(X.maintenance);
-    autoCb(pOffre, R.achat, achat != null && loc == null);
-    autoCb(pOffre, R.location, loc != null && achat == null);
+    // Achat et location tapés tous deux à la main : c'est un choix, le commercial coche. Un prix qui vient du récapitulatif n'est pas
+    // une autre formule mais une partie de l'offre (le câblage acheté, le matériel loué) : les deux sont retenus.
+    autoCb(pOffre, R.achat, duRecap.achat || (achat != null && (loc == null || duRecap.location)));
+    autoCb(pOffre, R.location, duRecap.location || (loc != null && (achat == null || duRecap.achat)));
     autoCb(pOffre, R.abonnements, abo > 0);
     autoCb(pOffre, R.maintenance, S.maintenance === 'oui' || (!S.maintenance && mt > 0));
     if (S.maintenance === 'non') auto(pOffre, X.maintenance, '0');
@@ -876,14 +912,11 @@ function calculer() {
       Object.assign(CHIFFRES, {eco, ans});
     }
   }
-  // Le récapitulatif, en dernier : il reprend les quantités et les prix calculés plus haut.
-  const groupes = groupesRecap();
-  RECAP_NB = groupes.reduce((n, g) => n + g.items.length, 0);
-  RECAP_PRIX = groupes.some(g => g.items.some(it => it.prix)) || !!groupes.total;
-  RECAP_PAGES = paginerRecap(groupes);
+  // Le récapitulatif, en dernier : il reprend les prix tapés à la main dans « Notre offre ».
+  majRecap(lignesR, pOffre);
 }
 
-/* ---------- page « Récapitulatif » (02/12/2026) ---------- */
+/* ---------- page « Récapitulatif » (02/12/2026, rangée par type le 03/12/2026) ---------- */
 // Le nom d'une case dans le récapitulatif : son attribut data-recap (« - » : la case n'y va pas), sinon le texte à côté de la case,
 // sinon, quand ce texte ne dit rien seul (« Proposée », « Retenu »…), le titre de son bloc.
 const propre = t => String(t || '').replace(/\s+/g, ' ').trim();
@@ -896,98 +929,179 @@ function nomCase(cb) {
   const b = cb.closest(BLOC_CASE), titre = b && (b.querySelector('.T5, .T4') || (b.matches('tr') && b.cells[1]));
   return titre ? sansRenvoi(propre(titre.textContent)) : l;
 }
-// La quantité tapée dans le bloc d'une case (« Prises », « Qté », « Écrans »…), s'il y en a une.
-function qteBloc(b) {
-  const z = b && b.querySelector('.qte .champ[data-u], .choix [data-champ] .champ[data-u]');
-  const n = z ? nombre(texte(z)) : null;
-  return n != null && n > 0 ? fmt(n) : '';
-}
+// La zone de quantité du bloc d'une case (« Prises », « Qté », « Écrans »…), s'il y en a une.
+const zoneQteBloc = b => b && b.querySelector('.qte .champ[data-u], .choix [data-champ] .champ[data-u]');
 const prixMois = n => n == null ? '' : n === 0 ? 'Inclus' : fmt(n) + NB + '€' + NB + '/' + NB + 'mois';
-// Les groupes du récapitulatif : une solution et sa partie (« Sécurité · Alarme »), dans l'ordre des modules et des parties,
-// puis le matériel proposé, les fiches produits et « Votre offre ». Seules comptent les pages affichées et gardées pour le PDF.
-function groupesRecap() {
+
+// Demande d'Ilian du 03/12/2026 : « je veux le nom du produit. Si c'est un achat, une location, une maintenance ou un abonnement,
+// et le prix, et les quantités toujours […] qu'on puisse s'y repérer dans le récapitulatif ». Ses choix : quatre blocs par type ;
+// le site choisit le type, le commercial le change d'un clic ; quantité et prix à remplir, modifiables à la main ; les sous-totaux
+// remplissent « Notre offre », où l'on peut encore taper un prix à la main.
+//
+// Chaque ligne a une clé stable (sa case, sa zone de quantité, sa solution…). Quand sa quantité ou son prix existent déjà dans une
+// page (liste du matériel, « Ajouter cette solution au comparatif », bloc 5), la zone du récapitulatif les montre et la saisie y
+// retourne : la propal dit partout la même chose. Sinon, la saisie est gardée sous « RECAP|clé|q » et « RECAP|clé|p ».
+const ABONNEMENT = /abonnement|télésurveillance|licence|forfait|hébergement|infogérance|sauvegarde en ligne/i;
+const typeDefaut = (nom, partie, materiel) => /maintenance/i.test(nom + ' ' + partie) ? 'maintenance'
+  : ABONNEMENT.test(nom) || ABONNEMENT.test(partie) ? 'abonnement' : materiel;
+// Le matériel est acheté, sauf quand « Notre offre » dit, à la main, qu'il est loué.
+function typeMateriel(pOffre) {
+  if (!pOffre) return 'achat';
+  const {prix: X, retenue: R} = OFFRE;
+  const caseMain = u => { const z = pOffre.unites.get(u); return z && Object.prototype.hasOwnProperty.call(S.cases, z._cle) ? !!S.cases[z._cle] : null; };
+  const prixMain = u => { const z = pOffre.unites.get(u); return !!z && Object.prototype.hasOwnProperty.call(S.valeurs, z._cle) && nombre(S.valeurs[z._cle]) != null; };
+  if (caseMain(R.location) === true && caseMain(R.achat) !== true) return 'location';
+  if (caseMain(R.location) !== false && prixMain(X.location) && !prixMain(X.achat)) return 'location';
+  return 'achat';
+}
+const lirePropre = (k, auto) => () => Object.prototype.hasOwnProperty.call(S.valeurs, k) ? {t: S.valeurs[k], src: 'saisie'}
+  : auto != null && auto !== '' ? {t: String(auto), src: 'auto'} : null;
+const ecrirePropre = k => t => { if (t) S.valeurs[k] = t; else delete S.valeurs[k]; };
+const parZone = (z, q) => q ? {lireQ: () => brut(z), ecrireQ: ecrirePropre(z._cle)} : {lireP: () => brut(z), ecrireP: ecrirePropre(z._cle)};
+const prixDe = t => /^inclus$/i.test(propre(t)) ? 0 : nombre(t);
+const valeurQ = it => it.fixe ? '' : propre((it.lireQ() || {}).t);
+const valeurP = it => it.fixe ? it.n : prixDe((it.lireP() || {}).t);
+
+// Toutes les lignes, dans l'ordre de la propal. Seules comptent les pages affichées et gardées pour le PDF.
+function lignesRecap(pOffre) {
   const imprimee = P => pageVisible(P) && !S.retirees[P.cle];
-  const G = new Map();
-  const groupe = (cle, nom, rang) => { if (!G.has(cle)) G.set(cle, {nom, rang, items: []}); return G.get(cle).items; };
-  const deModule = (m, id) => {
-    const pt = id && m.parties.find(p => p.id === id);
-    return groupe(m.cle + '|' + (pt ? pt.id : ''), m.court + (pt ? ' · ' + pt.titre : ''), MODULES.indexOf(m) * 100 + (pt ? m.parties.indexOf(pt) + 1 : 0));
+  const mat = typeMateriel(pOffre), L = [], vues = new Map();
+  const ajouter = it => {
+    const n = (vues.get(it.cle) || 0) + 1;
+    vues.set(it.cle, n);
+    if (n > 1) it.cle += '#' + n;
+    const kq = 'RECAP|' + it.cle + '|q', kp = 'RECAP|' + it.cle + '|p';
+    if (!it.lireQ) Object.assign(it, {lireQ: lirePropre(kq, it.qAuto), ecrireQ: ecrirePropre(kq)});
+    if (!it.lireP) Object.assign(it, {lireP: lirePropre(kp, it.pAuto), ecrireP: ecrirePropre(kp)});
+    it.type = S.recap.types[it.cle] || it.defaut;
+    it.i = L.length;
+    L.push(it);
   };
-  // Une solution ajoutée au comparatif en fin de partie : en tête de sa partie, avec son prix par mois.
+  const rangDe = (m, id) => { const pt = id && m.parties.find(p => p.id === id); return MODULES.indexOf(m) * 100 + (pt ? m.parties.indexOf(pt) + 1 : 0); };
+  // Une solution ajoutée au comparatif en fin de partie : en tête de sa partie. Son prix est celui tapé sous la partie.
   for (const a of AJOUTS) {
     const v = S.ajouts[a.cle];
     if (!v || !v.on || !partieVisible(a.m, a.pt)) continue;
-    const n = nombre(v.prix);
-    deModule(a.m, a.pt.id).push({nom: propre(v.nom) || a.pt.titre, qte: '', prix: n == null ? 'Inclus' : prixMois(n)});
+    ajouter({cle: 'aj|' + a.cle, nom: propre(v.nom) || a.pt.titre, defaut: 'abonnement', rang: rangDe(a.m, a.pt.id), ajout: true, qAuto: '1',
+      lireP: () => propre(v.prix) ? {t: propre(v.prix), src: 'saisie'} : null,
+      ecrireP: t => { v.prix = t; if (t) v.on = true; }});
   }
   for (const P of ordre()) {
     if (P.src.type !== 'module' || !imprimee(P) || /Avant et après$/.test(P.nom)) continue;
-    // Une page hors des sous-parties (« Les démarches, on s'en occupe ») forme son groupe : « Sécurité · Les démarches ».
-    const L = P.materielDe || P.partie ? deModule(P.src, P.materielDe || P.partie)
-      : groupe(P.cle, P.src.court + ' · ' + sansNumero(P.nom).split(',')[0], MODULES.indexOf(P.src) * 100);
+    const id = P.materielDe || P.partie, pt = id && P.src.parties.find(p => p.id === id);
+    const partie = pt ? pt.titre : sansNumero(P.nom), rang = rangDe(P.src, id);
     if (estMateriel(P)) {
       if (P.s.data.grille === 'parc') continue;                     // « Ce que vous avez déjà » : la situation actuelle, pas l'offre
-      for (const l of lignesMateriel(P)) L.push({nom: l.nom, qte: nombre(l.qte) ? fmt(nombre(l.qte)) : '', prix: l.prix ? l.prix + (/€/.test(l.prix) ? '' : NB + '€') : ''});
+      for (const l of lignesMateriel(P)) ajouter(Object.assign({cle: 'mat|' + (l.zq ? l.zq._cle : P.cle + '|' + l.nom), nom: l.nom, defaut: typeDefaut(l.nom, '', mat), rang},
+        l.zq ? parZone(l.zq, true) : {qAuto: l.qte}, l.zp ? parZone(l.zp, false) : {}));
       continue;
     }
-    if (P.option && S.options[P.cle]) L.push({nom: P.option, qte: ''});
+    if (P.option && S.options[P.cle]) ajouter({cle: 'opt|' + P.cle, nom: P.option, defaut: typeDefaut(P.option, partie, mat), rang});
     for (const cb of $$('.cb[data-u]', P.el)) {
       if (!coche(cb)) continue;
-      const nom = nomCase(cb);
-      if (nom) L.push({nom, qte: qteBloc(cb.closest(BLOC_CASE))});
+      const nom = nomCase(cb), zq = zoneQteBloc(cb.closest(BLOC_CASE));
+      if (nom) ajouter(Object.assign({cle: 'cb|' + cb._cle, nom, defaut: typeDefaut(nom, partie, 'achat'), rang}, zq ? parZone(zq, true) : {}));
     }
     // Une quantité tapée sans case à côté (la platine de rue, le moniteur intérieur…) compte aussi.
     for (const q of $$('.qte', P.el)) {
       const b = q.closest(BLOC_CASE);
       if (!b || b.querySelector('.cb')) continue;
-      const titre = b.querySelector('.T5, .T4'), qte = qteBloc(b);
-      if (titre && qte) L.push({nom: sansRenvoi(propre(titre.textContent)), qte});
+      const titre = b.querySelector('.T5, .T4'), zq = zoneQteBloc(b);
+      if (!titre || !zq || !(nombre(texte(zq)) > 0)) continue;
+      const nom = sansRenvoi(propre(titre.textContent));
+      ajouter(Object.assign({cle: 'q|' + zq._cle, nom, defaut: typeDefaut(nom, partie, mat), rang}, parZone(zq, true)));
     }
   }
   const pb = PAGES.find(P => P.src === BUNDLE);
-  if (S.bundle.on && !S.retirees[pb.cle]) {
-    const L = groupe('bundle', 'Matériel proposé', 10000);
-    for (const it of elementsBundle()) L.push({nom: it.nom + (it.modele ? ' ' + it.modele : ''), qte: fmt(it.qte)});
+  if (S.bundle.on && !S.retirees[pb.cle]) for (const it of elementsBundle()) {
+    const nom = it.nom + (it.modele ? ' ' + it.modele : '');
+    ajouter({cle: 'bu|' + it.cle, nom, defaut: typeDefaut(nom, '', mat), rang: 10000,
+      lireQ: () => ({t: fmt(it.qte), src: 'saisie'}),
+      ecrireQ: t => {                                   // la quantité du bloc 5 : de 1 à 999
+        const n = parseInt(t, 10);
+        if (!(n >= 1)) return;
+        const a = S.bundle.autres.find(x => 'autre:' + x.id === it.cle);
+        if (a) a.qte = Math.min(999, n); else S.bundle.items[it.cle] = Math.min(999, n);
+      }});
   }
   const dansBundle = new Set(S.bundle.on ? Object.keys(S.bundle.items) : []);
-  for (const P of PAGES) if (P.produit && S.fiches[P.produit] && !dansBundle.has(P.produit) && !S.retirees[P.cle])
-    groupe('fiches', 'Produits présentés', 10001).push({nom: P.s.data.nom || sansNumero(P.nom), qte: ''});
-  const pOffre = page(NOM_OFFRE);
-  if (pOffre && !S.retirees[pOffre.cle]) {
-    const prix = k => nombre(texte(pOffre.unites.get(OFFRE.prix[k]))), retenu = k => coche(pOffre.unites.get(OFFRE.retenue[k]));
-    const L = groupe('offre', 'Votre offre', 10002);
-    if (retenu('achat')) L.push({nom: 'Achat du matériel', qte: '', prix: prix('achat') != null ? fmt(prix('achat')) + NB + '€' : ''});
-    if (retenu('location')) L.push({nom: 'Location du matériel', qte: '', prix: prixMois(prix('location'))});
-    if (retenu('abonnements')) L.push({nom: 'Abonnements', qte: '', prix: prixMois(prix('abonnements'))});
-    if (retenu('maintenance')) L.push({nom: 'Contrat de maintenance', qte: '', prix: prixMois(prix('maintenance'))});
+  for (const P of PAGES) if (P.produit && S.fiches[P.produit] && !dansBundle.has(P.produit) && !S.retirees[P.cle]) {
+    const nom = P.s.data.nom || sansNumero(P.nom);
+    ajouter({cle: 'fi|' + P.produit, nom, defaut: typeDefaut(nom, '', mat), rang: 10001});
   }
-  const res = [...G.values()].filter(g => g.items.length).sort((a, b) => a.rang - b.rang);
-  // Le total par mois : celui du comparatif, côté Green Cube, quand le comparatif sort dans le PDF.
-  const pComp = page(NOM_COMPARATIF);
-  if (res.length && pComp && !S.retirees[pComp.cle] && CHIFFRES.R != null) res.total = {nom: 'Total par mois', prix: fmt(CHIFFRES.R) + NB + '€'};
-  return res;
+  return L.sort((a, b) => a.rang - b.rang || a.i - b.i);
 }
-// Deux colonnes par page, remplies à la hauteur : sous l'en-tête du tableau, RECAP_H px pour une ligne (28 px), le nom d'un groupe (30 px)
-// et le total (40 px). Le nom d'un groupe ne reste pas seul en bas d'une colonne ; un groupe coupé reprend son nom, suivi de
-// « (suite) », en haut de la colonne suivante.
-const RECAP_H = 410, H_LIGNE = 28, H_GROUPE = 30, H_TOTAL = 40;
-function paginerRecap(groupes) {
+// « Notre offre » et ses quatre formules, dans le vocabulaire du récapitulatif.
+const OFFRE_TYPE = {achat: 'achat', location: 'location', abonnements: 'abonnement', maintenance: 'maintenance'};
+const NOMS_OFFRE = {achat: 'Achat du matériel', location: 'Location du matériel', abonnements: 'Abonnements', maintenance: 'Contrat de maintenance'};
+// La somme des prix d'un type, sans les solutions ajoutées au comparatif (elles y ont déjà leur ligne) : elle remplit « Notre offre ».
+function sommeOffre(lignes, T) {
+  let s = 0, vu = false;
+  for (const it of lignes) if (it.type === T && !it.ajout) { const n = valeurP(it); if (n != null) { s += n; vu = true; } }
+  return vu ? s : null;
+}
+// Les quatre blocs, les sous-totaux, les totaux et les pages.
+function majRecap(lignes, pOffre) {
+  const blocs = TYPES_RECAP.map(type => ({type, items: lignes.filter(it => it.type === type)}));
+  // Un prix tapé à la main dans « Notre offre », et retenu : si les lignes de son type n'ont pas de prix, il arrive en une ligne
+  // (« Location du matériel ») ; si elles en ont, l'écart arrive en « Ajustement du prix », pour que le sous-total soit celui de l'offre.
+  if (pOffre && pageVisible(pOffre) && !S.retirees[pOffre.cle]) for (const [k, T] of Object.entries(OFFRE_TYPE)) {
+    const z = pOffre.unites.get(OFFRE.prix[k]), r = pOffre.unites.get(OFFRE.retenue[k]);
+    if (!z || !r || !Object.prototype.hasOwnProperty.call(S.valeurs, z._cle) || !coche(r)) continue;
+    const v = prixDe(S.valeurs[z._cle]);
+    if (v == null) continue;
+    const b = blocs.find(x => x.type === T), prix = b.items.filter(it => !it.ajout).map(valeurP).filter(n => n != null);
+    const somme = prix.reduce((a, n) => a + n, 0);
+    if (!prix.length) b.items.push({cle: 'offre|' + k, nom: NOMS_OFFRE[k], type: T, fixe: true, n: v});
+    else if (Math.abs(v - somme) > 0.005) b.items.push({cle: 'ajustement|' + k, nom: 'Ajustement du prix', type: T, fixe: true, n: v - somme});
+  }
+  const somme = items => { let s = 0, vu = false; for (const it of items) { const n = valeurP(it); if (n != null) { s += n; vu = true; } } return vu ? s : null; };
+  RECAP_SOMMES = {};
+  for (const b of blocs) RECAP_SOMMES[b.type] = somme(b.items);
+  const mois = ['location', 'abonnement', 'maintenance'].map(T => RECAP_SOMMES[T]).filter(n => n != null);
+  RECAP_SOMMES.mois = mois.length ? mois.reduce((a, n) => a + n, 0) : null;
+  RECAP_SOMMES.fois = RECAP_SOMMES.achat;
+  const pleins = blocs.filter(b => b.items.length);
+  RECAP_LIGNES = new Map(pleins.flatMap(b => b.items.map(it => [it.cle, it])));
+  RECAP_NB = RECAP_LIGNES.size;
+  // Ce qui manque : un prix (sauf dans un bloc dont le prix vient de « Notre offre »), une quantité (sauf pour les lignes fixes).
+  RECAP_MANQUE = {prix: 0, qte: 0};
+  for (const b of pleins) {
+    const global = b.items.some(it => it.cle.startsWith('offre|'));
+    for (const it of b.items) if (!it.fixe) {
+      if (!global && valeurP(it) == null) RECAP_MANQUE.prix++;
+      if (!valeurQ(it)) RECAP_MANQUE.qte++;
+    }
+  }
+  RECAP_PAGES = paginerRecap(pleins, {fois: pleins.some(b => b.type === 'achat'), mois: pleins.some(b => b.type !== 'achat')});
+}
+// Deux colonnes par page, remplies à la hauteur : sous l'en-tête du tableau, RECAP_H px pour le nom d'un bloc (34 px), une ligne (28 px),
+// un sous-total (30 px) et un total (40 px). Le nom d'un bloc ne reste pas seul en bas d'une colonne, son sous-total ne part pas seul
+// en haut de la suivante ; un bloc coupé reprend son nom, suivi de « (suite) », en haut de la colonne suivante.
+const RECAP_H = 410, H_LIGNE = 28, H_GROUPE = 34, H_SOUS = 30, H_TOTAL = 40;
+function paginerRecap(blocs, tot) {
   const pages = [];
   let cols = [], col = [], h = 0;
   const fermer = () => { cols.push(col); col = []; h = 0; if (cols.length === 2) { pages.push(cols); cols = []; } };
   const poser = (l, haut) => { col.push(l); h += haut; };
-  for (const g of groupes) g.items.forEach((it, i) => {
-    if (i === 0 && col.length && h + H_GROUPE + H_LIGNE > RECAP_H) fermer();
-    else if (i > 0 && h + H_LIGNE > RECAP_H) fermer();
-    if (i === 0 || !col.length) poser({g: g.nom + (i ? ' (suite)' : '')}, H_GROUPE);
-    poser(it, H_LIGNE);
+  for (const b of blocs) b.items.forEach((it, i) => {
+    const der = i === b.items.length - 1, besoin = H_LIGNE + (der ? H_SOUS : 0);
+    if (i === 0 && col.length && h + H_GROUPE + besoin > RECAP_H) fermer();
+    else if (i > 0 && h + besoin > RECAP_H) fermer();
+    if (i === 0 || !col.length) poser({g: b.type, suite: i > 0}, H_GROUPE);
+    poser({cle: it.cle}, H_LIGNE);
+    if (der) poser({st: b.type}, H_SOUS);
   });
-  if (groupes.total) { if (h + H_TOTAL > RECAP_H) fermer(); poser({total: groupes.total}, H_TOTAL); }
+  const totaux = [tot.fois && 'fois', tot.mois && 'mois'].filter(Boolean);
+  if (totaux.length) {
+    if (h + H_TOTAL * totaux.length > RECAP_H) fermer();
+    for (const t of totaux) poser({total: t}, H_TOTAL);
+  }
   if (col.length) fermer();
   if (cols.length) { cols.push([]); pages.push(cols); }
-  if (pages.length > NB_PAGES_RECAP) {                 // plus de 110 lignes : la dernière dit ce qui ne tient pas
-    const reste = pages.slice(NB_PAGES_RECAP).flat(2).filter(l => l.nom).length, der = pages[NB_PAGES_RECAP - 1][1];
-    der.splice(der.length - 1, 1, {nom: `… et ${reste} autre${reste > 1 ? 's' : ''} élément${reste > 1 ? 's' : ''}`, qte: ''});
+  if (pages.length > NB_PAGES_RECAP) {                 // au-delà de quatre pages, la dernière ligne dit ce qui ne tient pas
+    const reste = pages.slice(NB_PAGES_RECAP).flat(2).filter(l => l.cle).length, der = pages[NB_PAGES_RECAP - 1][1];
+    der.splice(der.length - 1, 1, {autres: reste});
     pages.length = NB_PAGES_RECAP;
   }
   return pages.length ? pages : [[[], []]];
@@ -1002,26 +1116,91 @@ function couper(t, larg, police) {
   return s.trim() + '…';
 }
 const RX = 96, RW = 524, RG = 40, RY = 200, RQ = 56, RP = 132, POLICE_RECAP = '13px Montserrat';
+const suffixeRecap = T => TYPE_RECAP[T].mois ? NB + '€' + NB + '/' + NB + 'mois' : NB + '€';
+const montantRecap = (n, T) => (n < 0 ? '−' : '') + fmt(Math.abs(n)) + suffixeRecap(T);
+const tuileRecap = T => `<span class="rc-tuile rc-${T}"><img alt="" src="${ICONES_RECAP[T]}"></span>`;
 function tableRecap(lignes, x) {
-  const p = RECAP_PRIX, nbCols = p ? 3 : 2, larg = RW - RQ - (p ? RP : 0) - 10;
-  return `<table class="tb recap-tb" style="left:${x}px;top:${RY}px;width:${RW}px"><colgroup><col><col style="width:${RQ}px">${p ? `<col style="width:${RP}px">` : ''}</colgroup>`
-    + `<thead><tr><th>Ce que vous prenez</th><th class="d">Qté</th>${p ? '<th class="d">Prix HT</th>' : ''}</tr></thead><tbody>`
-    + lignes.map(l => l.g != null ? `<tr class="rc-g"><td colspan="${nbCols}">${esc(l.g)}</td></tr>`
-      : l.total ? `<tr class="total"><td colspan="2">${esc(l.total.nom)}</td>${p ? `<td class="d">${esc(l.total.prix)}</td>` : ''}</tr>`
-      : `<tr><td>${esc(couper(l.nom, larg, POLICE_RECAP))}</td><td class="d">${esc(l.qte || '')}</td>${p ? `<td class="d">${esc(l.prix || '')}</td>` : ''}</tr>`).join('')
+  const larg = RW - RQ - RP - 10 - 20;                  // 20 px pour la pastille du type
+  return `<table class="tb recap-tb" style="left:${x}px;top:${RY}px;width:${RW}px"><colgroup><col><col style="width:${RQ}px"><col style="width:${RP}px"></colgroup>`
+    + '<thead><tr><th>Ce que vous prenez</th><th class="d">Qté</th><th class="d">Prix HT</th></tr></thead><tbody>'
+    + lignes.map(l => {
+      if (l.g) return `<tr class="rc-g rc-${l.g}"><td colspan="3">${tuileRecap(l.g)}<span class="rc-titre">${TYPE_RECAP[l.g].nom}</span><span class="rc-quand">${TYPE_RECAP[l.g].quand}${l.suite ? ' (suite)' : ''}</span></td></tr>`;
+      if (l.st) return `<tr class="rc-st rc-${l.st}" data-rc-st="${l.st}"><td colspan="2">Sous-total ${TYPE_RECAP[l.st].nom.toLowerCase()}</td><td class="d"></td></tr>`;
+      if (l.total) return `<tr class="total" data-rc-tot="${l.total}"><td colspan="2">${l.total === 'mois' ? 'Total par mois' : 'À payer une fois'}</td><td class="d"></td></tr>`;
+      if (l.autres) return `<tr><td colspan="3">… et ${l.autres} autre${l.autres > 1 ? 's' : ''} élément${l.autres > 1 ? 's' : ''}</td></tr>`;
+      const it = RECAP_LIGNES.get(l.cle), T = TYPE_RECAP[it.type];
+      const pastille = it.fixe
+        ? `<span class="rc-pastille rc-${it.type}"></span>`
+        : `<button type="button" class="rc-pastille rc-${it.type}" data-rc-ligne="${esc(it.cle)}" title="${T.nom} : cliquez pour changer le type" aria-label="Type : ${T.nom}. Changer le type"></button>`;
+      const q = it.fixe ? '' : '<span class="champ" data-u="0" data-rz="q">[Qté]</span>';
+      const p = it.fixe ? '' : '<span class="champ" data-u="0" data-rz="p">[Prix]</span><span class="rc-u"></span>';
+      return `<tr class="rc-l" data-rc="${esc(it.cle)}"><td>${pastille}<span class="rc-n">${esc(couper(it.nom, larg, POLICE_RECAP))}</span></td><td class="d">${q}</td><td class="d"${it.fixe ? ' data-rc-fixe' : ''}>${p}</td></tr>`;
+    }).join('')
     + '</tbody></table>';
 }
 function rendreRecap(P, N) {
   const cols = RECAP_PAGES[P.recap] || [[], []];
   const no = N.no.recap ? `<span class="no t">${pad(N.no.recap)}</span>` : '';
-  const sig = JSON.stringify([no, cols, RECAP_PRIX, document.fonts.check(POLICE_RECAP)]);
-  if (P.sig === sig) return;
-  P.sig = sig;
-  let h = `<div class="tete">${no}<span class="T3 t">Votre <span class="ol">récapitulatif</span>${P.recap ? ' <span class="ol">(suite)</span>' : ''}</span></div>`
-    + (P.recap ? '' : `<div class="ab chapo t" style="left:96px;top:146px;width:900px">Tout ce que comprend cette proposition, en un seul tableau.</div>`);
-  if (!cols[0].length) h += `<div class="ab ecran-seul mp-vide" style="left:${RX}px;top:${RY}px;width:${RW * 2 + RG}px;height:440px"><div><b>Rien n’est coché pour l’instant.</b><br>Tout ce que vous cochez dans la propal arrive ici&nbsp;: le matériel et ses quantités, les options (bouton « Ajouter au récapitulatif » au-dessus d’une page), le câblage, les formules retenues dans « Notre offre ». Ce cadre ne sort pas dans le PDF.</div></div>`;
-  else h += cols.map((c, i) => c.length ? tableRecap(c, RX + i * (RW + RG)) : '').join('');
-  P.el.innerHTML = h + '<div class="dos t"><span>Proposition commerciale</span><i></i><span class="b">Green Cube Technologies</span></div><div class="num t"></div>';
+  const forme = cols.map(c => c.map(l => { const it = l.cle && RECAP_LIGNES.get(l.cle); return it ? [it.cle, it.type, it.nom, !!it.fixe] : l; }));
+  const sig = JSON.stringify([no, forme, document.fonts.check(POLICE_RECAP)]);
+  // Pendant une saisie dans le tableau, on ne le redessine pas (la zone disparaîtrait sous les doigts) : il le sera à la fin de la saisie.
+  const enSaisie = document.activeElement && document.activeElement._rc && P.el.contains(document.activeElement);
+  if (P.sig !== sig && !enSaisie) {
+    P.sig = sig;
+    let h = `<div class="tete">${no}<span class="T3 t">Votre <span class="ol">récapitulatif</span>${P.recap ? ' <span class="ol">(suite)</span>' : ''}</span></div>`
+      + (P.recap ? '' : `<div class="ab chapo t" style="left:96px;top:146px;width:1088px">Tout ce que comprend cette proposition, rangé par achat, location, abonnement et maintenance.</div>`);
+    if (!cols[0].length) h += `<div class="ab ecran-seul mp-vide" style="left:${RX}px;top:${RY}px;width:${RW * 2 + RG}px;height:440px"><div><b>Rien n’est coché pour l’instant.</b><br>Tout ce que vous cochez dans la propal arrive ici, rangé par achat, location, abonnement et maintenance&nbsp;: le matériel et ses quantités, les options (bouton « Ajouter au récapitulatif » au-dessus d’une page), le câblage, les solutions ajoutées au comparatif. Ce cadre ne sort pas dans le PDF.</div></div>`;
+    else h += cols.map((c, i) => c.length ? tableRecap(c, RX + i * (RW + RG)) : '').join('');
+    P.el.innerHTML = h + '<div class="dos t"><span>Proposition commerciale</span><i></i><span class="b">Green Cube Technologies</span></div><div class="num t"></div>';
+    for (const tr of $$('tr.rc-l', P.el)) for (const z of $$('.champ[data-rz]', tr)) {
+      const q = z.dataset.rz === 'q', it = RECAP_LIGNES.get(tr.dataset.rc);
+      Object.assign(z, {_page: P, _cle: 'RECAP|' + it.cle + '|' + z.dataset.rz, _ph: z.innerHTML, _phTexte: z.textContent.trim(), _rc: it.cle, _rq: q});
+      z.contentEditable = 'plaintext-only';
+      z.setAttribute('role', 'textbox');
+      z.setAttribute('aria-label', (q ? 'Quantité : ' : 'Prix : ') + it.nom);
+    }
+  }
+  // Les valeurs, les sous-totaux et les totaux suivent chaque saisie sans redessiner le tableau : une zone en cours de saisie garde la main.
+  for (const z of $$('.champ[data-rz]', P.el)) {
+    const it = RECAP_LIGNES.get(z._rc);
+    if (!it) continue;
+    Object.assign(z, z._rq ? {_lire: it.lireQ, _ecrire: it.ecrireQ} : {_lire: it.lireP, _ecrire: it.ecrireP});
+    rendreUnite(z);
+    if (!z._rq) z.nextElementSibling.textContent = valeurP(it) != null && /\d/.test(z.textContent) ? suffixeRecap(it.type) : '';
+  }
+  for (const td of $$('[data-rc-fixe]', P.el)) { const it = RECAP_LIGNES.get(td.parentElement.dataset.rc); if (it) td.textContent = montantRecap(it.n, it.type); }
+  for (const tr of $$('[data-rc-st], [data-rc-tot]', P.el)) {
+    const T = tr.dataset.rcSt || (tr.dataset.rcTot === 'mois' ? 'location' : 'achat'), n = RECAP_SOMMES[tr.dataset.rcSt || tr.dataset.rcTot];
+    tr.cells[1].textContent = n == null ? '' : montantRecap(n, T);
+    tr.classList.toggle('rc-sans', n == null);
+  }
+}
+// Le type d'une ligne se change d'un clic sur sa pastille : un petit menu propose les quatre types.
+let MENU_TYPE = null;
+function fermerMenuType() { if (MENU_TYPE) { MENU_TYPE.remove(); MENU_TYPE = null; } }
+function ouvrirMenuType(bouton) {
+  const cle = bouton.dataset.rcLigne, it = RECAP_LIGNES.get(cle), ouvert = MENU_TYPE && MENU_TYPE._cle === cle;
+  fermerMenuType();
+  if (!it || ouvert) return;
+  const m = document.createElement('div');
+  m.className = 'rc-menu';
+  m.setAttribute('role', 'menu');
+  m.innerHTML = `<div class="rc-menu-t">${esc(it.nom)}</div>` + TYPES_RECAP.map(T => `<button type="button" role="menuitemradio" aria-checked="${T === it.type}" data-rc-choix="${T}">${tuileRecap(T)}<span><b>${TYPE_RECAP[T].nom}</b><i>${TYPE_RECAP[T].quand}</i></span></button>`).join('');
+  m._cle = cle;
+  document.body.append(m);
+  const r = bouton.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(r.left - 8, innerWidth - m.offsetWidth - 8)) + 'px';
+  m.style.top = (r.bottom + 6 + m.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - m.offsetHeight - 6) : r.bottom + 6) + 'px';
+  MENU_TYPE = m;
+  m.querySelector('[aria-checked="true"]').focus();
+}
+function choisirType(T) {
+  const cle = MENU_TYPE && MENU_TYPE._cle, it = cle && RECAP_LIGNES.get(cle);
+  fermerMenuType();
+  if (!it || !TYPES_RECAP.includes(T)) return;
+  if (T === it.defaut) delete S.recap.types[cle]; else S.recap.types[cle] = T;
+  changer();
+  if (T !== it.type) message(`« ${it.nom} » passe en ${TYPE_RECAP[T].nom.toLowerCase()}.`);
 }
 
 function rendreUnite(u) {
@@ -1350,6 +1529,8 @@ function verifications() {
     {ok: sol.length > 0, texte: sol.length ? 'Solutions : ' + sol.join(', ') : 'Aucune solution : cochez-en une ou remplissez « Notre solution »'},
     ...(S.bundle.on && !nbBundle ? [{ok: false, texte: 'La page « Matériel proposé » est vide : choisissez le matériel dans le bloc 5', aller: PAGES.find(P => P.src === BUNDLE).el}] : []),
     {ok: RECAP_NB > 0, texte: RECAP_NB ? `Récapitulatif : ${RECAP_NB} élément${RECAP_NB > 1 ? 's' : ''}` : 'Le récapitulatif est vide : rien n’est coché dans la propal (il ne sortira pas)', aller: PAGES.find(P => P.src === RECAP).el},
+    ...(RECAP_MANQUE.prix || RECAP_MANQUE.qte ? [{ok: false, aller: PAGES.find(P => P.src === RECAP).el,
+      texte: 'Récapitulatif : lignes à compléter (' + [RECAP_MANQUE.prix && `${RECAP_MANQUE.prix} sans prix`, RECAP_MANQUE.qte && `${RECAP_MANQUE.qte} sans quantité`].filter(Boolean).join(', ') + ')'}] : []),
     {ok: !!S.maintenance, texte: S.maintenance ? (S.maintenance === 'oui' ? 'Avec contrat de maintenance' : 'Sans contrat de maintenance') : 'Maintenance : avec ou sans contrat ?'},
     {ok: !vides.length, texte: vides.length ? `${vides.length} zone${vides.length > 1 ? 's' : ''} de texte encore vide${vides.length > 1 ? 's' : ''}` : 'Toutes les zones de texte sont remplies', aller: vides[0]},
     {ok: !images.length, texte: images.length ? `${images.length} image${images.length > 1 ? 's' : ''} à ajouter (${[...new Set(images.map(u => u.dataset.image.toLowerCase()))].join(', ')})` : 'Toutes les images sont en place', aller: images[0]},
@@ -1518,6 +1699,8 @@ function ouvrir(p) {
 function enregistrerValeur(u, brutTexte, fin) {
   const t = brutTexte.replace(/\s+/g, ' ').trim();
   const vide = !t || t === u._phTexte;
+  // Une zone du récapitulatif écrit dans sa ligne, ou dans la page d'où viennent sa quantité et son prix (03/12/2026).
+  if (u._ecrire) { u._ecrire(vide ? '' : t); changer(); return; }
   const k = infoDe(u);
   if (k) {
     if (!DATES.has(k)) S.infos[k] = vide ? '' : t;
@@ -1770,6 +1953,8 @@ document.addEventListener('click', e => {
   if (!t) return;
   const a = t.dataset;
   if (a.vue) montrer(a.vue);
+  else if (a.rcLigne) ouvrirMenuType(t);
+  else if (a.rcChoix) choisirType(a.rcChoix);
   else if (a.action === 'pdf') telechargerPDF();
   else if (a.action === 'fichier') { if (S) exporter(S); else message('Ouvrez ou créez d’abord une propal.', true); }
   else if (a.action === 'nouvelle') ouvrir(nouvelle());
@@ -1899,6 +2084,11 @@ document.addEventListener('change', async e => {
     } catch (err) { message('Ce fichier n’est ni une propal ni un bundle enregistrés depuis ce site.', true); }
   }
 });
+// Le menu des types du récapitulatif se ferme en cliquant ailleurs, avec Échap, ou quand la page défile.
+document.addEventListener('pointerdown', e => { if (MENU_TYPE && !MENU_TYPE.contains(e.target) && !(e.target.closest && e.target.closest('[data-rc-ligne]'))) fermerMenuType(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && MENU_TYPE) { e.preventDefault(); e.stopPropagation(); fermerMenuType(); } }, true);
+addEventListener('scroll', () => fermerMenuType(), true);
+addEventListener('resize', () => fermerMenuType());
 document.addEventListener('beforeinput', e => {
   const u = e.target;
   // (un texte modifiable se corrige comme un texte normal : sa première frappe n'efface pas tout)
