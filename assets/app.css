@@ -398,6 +398,10 @@ html.export-pdf .slide table.recap-tb tr.rc-sans{display:none}
 .mini.en-cours .mini-cadre{box-shadow:0 0 0 3px var(--cit),0 4px 10px -6px rgba(1,5,6,.45)}
 .mini.en-cours .mini-nom{color:var(--noir);font-weight:600}
 .mini.en-glisse{opacity:.35;transition:opacity 150ms ease-out}
+/* Glisser dans la colonne : la miniature prise suit le pointeur, soulevée ; les autres s'écartent (03/12/2026). */
+.minis-liste.tri>*{transition:transform 200ms cubic-bezier(.23,1,.32,1)}
+.minis-liste.tri>.mini.en-glisse{opacity:1;position:relative;z-index:2;transition:none;cursor:grabbing}
+.minis-liste.tri>.mini.en-glisse .mini-cadre{box-shadow:0 15px 35px hsla(0,0%,0%,.2),0 0 0 2px var(--noir);transform:scale(1.03);transition:transform 150ms ease-out,box-shadow 150ms ease-out}
 .mini.posee .mini-cadre{animation:mini-posee .9s cubic-bezier(.23,1,.32,1)}
 @keyframes mini-posee{from{box-shadow:0 0 0 5px var(--cit),0 4px 10px -6px rgba(1,5,6,.45)}}
 @media (prefers-reduced-motion:reduce){.mini.posee .mini-cadre{animation:none}.mini-cadre{transition:none}}

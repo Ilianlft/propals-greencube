@@ -2276,9 +2276,13 @@ function poserGlisse() {
   finirGlisse();
   if (!c) return;
   const pl = $('#planches'), voulu = c.y + 17;                         // la page posée commence juste sous le trait
+  const avant = positions(ordre().filter(x => x.visible && x.page.offsetParent).map(x => x.page));
   deplacer(P, c.P, c.apres);
   changer();
   pl.scrollTop += P.page.getBoundingClientRect().top - voulu;          // la vue ne saute pas : la page reste sous le pointeur
+  // Les pages à l'écran glissent vers leur nouvelle place (03/12/2026) ; une page venue de loin part du bord de la vue.
+  const R = pl.getBoundingClientRect();
+  glisserVers(avant, 280, R.height * .6, r => r.bottom > R.top - 200 && r.top < R.bottom + 200);
   annoncerPlace(P);
   P.page.classList.remove('posee'); void P.page.offsetWidth; P.page.classList.add('posee');
   setTimeout(() => P.page.classList.remove('posee'), 900);
@@ -2460,22 +2464,57 @@ function poserMini(P) {
   const it = MINI.items.get(P.cle);
   for (const e of [P.page, it && it.el]) if (e) { e.classList.remove('posee'); void e.offsetWidth; e.classList.add('posee'); setTimeout(() => e.classList.remove('posee'), 900); }
 }
-// Glisser une miniature (même principe que le glisser des bandeaux, dans la colonne).
+// Glisser une miniature. Depuis le 03/12/2026 (Ilian : « j'aimerais que l'on voie que les pages se déplacent quand je
+// glisse une page sous / au-dessus d'une autre »), la miniature suit le pointeur et les autres s'écartent pour lui faire
+// de la place. Les positions sont mesurées une fois au départ, en coordonnées de la colonne : les décalages affichés ne
+// faussent jamais le calcul de la place. Au lâcher, chaque miniature glisse de là où elle était vers sa nouvelle place.
 let GM = null;
-function cibleMini(y) {
-  const vis = ordre().filter(P => P.visible && MINI.items.has(P.cle)), bloc = blocDe(GM.P, vis);
-  let c = null;
-  for (const P of vis) { const r = MINI.items.get(P.cle).el.getBoundingClientRect(); c = {P, apres: y >= r.top + r.height / 2}; if (!c.apres) break; }
-  if (!c) return null;
-  if (enBloc(c.P)) { const b = vis.filter(x => x.src === c.P.src); c.P = c.apres ? b[b.length - 1] : b[0]; }
-  if (bloc.includes(c.P)) return null;
-  const autres = vis.filter(x => !bloc.includes(x));
-  const k = autres.indexOf(c.P) + (c.apres ? 1 : 0), k0 = autres.filter(x => vis.indexOf(x) < vis.indexOf(bloc[0])).length;
-  if (k === k0) return null;
-  const r = MINI.items.get(c.P.cle).el.getBoundingClientRect();
-  c.y = c.apres ? r.bottom + 6 : r.top - 6;
-  c.x = r.left; c.w = MINI.items.get(c.P.cle).el.querySelector('.mini-cadre').getBoundingClientRect().width;
-  return c;
+function mesurerColonne() {
+  const L = MINI.liste, R = L.getBoundingClientRect(), s = L.scrollTop;
+  const bloc = new Set(GM.bloc.map(P => MINI.items.get(P.cle)).filter(Boolean).map(it => it.el));
+  const enfants = [...L.children].map(el => {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return {el, top: r.top - R.top + s, h: r.height, mt: parseFloat(cs.marginTop) || 0, mb: parseFloat(cs.marginBottom) || 0, bloc: bloc.has(el), mini: el.classList.contains('mini')};
+  });
+  const B = enfants.filter(e => e.bloc), b0 = B[0], b1 = B[B.length - 1];
+  const autres = [];
+  for (const e of enfants) if (!e.bloc && e.mini) { e.a = autres.length; e.P = MINI.items.get(e.el.dataset.cle).P; autres.push(e); }
+  // Un intertitre bouge avec la miniature qui le suit.
+  for (let i = enfants.length - 1, a = autres.length; i >= 0; i--) { const e = enfants[i]; if (e.bloc) continue; if (e.mini) a = e.a; else e.a = a; }
+  Object.assign(GM, {
+    enfants, blocEls: [...bloc], autres,
+    blocE: {h: b1.top + b1.h - b0.top, mt: b0.mt, mb: b1.mb},          // le bloc vu comme une seule miniature
+    centre0: (b0.top + b1.top + b1.h) / 2, py0: GM.y0 - R.top + s,
+    k0: autres.filter(e => enfants.indexOf(e) < enfants.indexOf(b0)).length, k: null,
+    groupe: groupePage(GM.P, true), base: enfants[0].top - enfants[0].mt,
+  });
+  // Milieu de chaque miniature restante quand le bloc est retiré : sert à choisir la place.
+  const reste = enfants.filter(e => !e.bloc);
+  empiler(reste).forEach((y, i) => { reste[i].v = y + reste[i].h / 2; });
+}
+// Les hauts successifs d'une suite d'éléments empilés (marges fusionnées, comme dans la colonne).
+function empiler(seq) {
+  const ys = [];
+  let y = GM.base + (seq[0] ? seq[0].mt : 0);
+  seq.forEach((e, i) => { if (i) y += seq[i - 1].h + Math.max(seq[i - 1].mb, e.mt); ys.push(y); });
+  return ys;
+}
+// La place k (nombre de miniatures restantes au-dessus du bloc) d'après le centre du bloc qui suit le pointeur.
+function placeMini(d) {
+  const c = GM.centre0 + d, A = GM.autres;
+  let k = A.findIndex(e => e.v > c); if (k < 0) k = A.length;
+  // Le « Matériel proposé » et ses suites restent ensemble : on se pose avant ou après le bloc entier.
+  const g = A[k - 1], h = A[k];
+  if (g && h && g.P.src === h.P.src && enBloc(g.P) && enBloc(h.P)) { const b = A.filter(e => e.P.src === g.P.src); k = c < (b[0].v + b[b.length - 1].v) / 2 ? b[0].a : b[b.length - 1].a + 1; }
+  return k;
+}
+// Écarte les miniatures pour la place k : chacune glisse vers la position qu'elle aura une fois le bloc posé.
+function ecarterMinis(k) {
+  const reste = GM.enfants.filter(e => !e.bloc);
+  let j = reste.findIndex(e => e.a >= k); if (j < 0) j = reste.length;
+  if (reste[j] && !reste[j].mini && reste[j].el.textContent === GM.groupe) j++;   // déjà dans sa partie : sous l'intertitre
+  const seq = [...reste.slice(0, j), GM.blocE, ...reste.slice(j)], ys = empiler(seq);
+  seq.forEach((e, i) => { if (e === GM.blocE) return; const s = Math.round(ys[i] - e.top); e.el.style.transform = s ? `translate3d(0,${s}px,0)` : ''; });
 }
 function commencerGlisseMini() {
   GM.actif = true;
@@ -2483,10 +2522,8 @@ function commencerGlisseMini() {
   GM.bloc.forEach(P => { const i = MINI.items.get(P.cle); if (i) i.el.classList.add('en-glisse'); });
   document.body.classList.add('glisse-page');
   try { GM.el.setPointerCapture(GM.id); } catch (e) { /* le pointeur est déjà relâché */ }
-  GM.repere = document.createElement('div'); GM.repere.id = 'glisse-repere'; GM.repere.hidden = true;
-  GM.etiq = document.createElement('div'); GM.etiq.id = 'glisse-etiquette';
-  GM.etiq.textContent = (GM.P.no ? GM.P.no + '. ' : '') + sansNumero(GM.P.nomAffiche || GM.P.nom);
-  document.body.append(GM.repere, GM.etiq);
+  mesurerColonne();
+  MINI.liste.classList.add('tri');
   const boucle = () => { if (!GM || !GM.actif) return; suivreGlisseMini(); GM.raf = requestAnimationFrame(boucle); };
   GM.raf = requestAnimationFrame(boucle);
 }
@@ -2494,19 +2531,39 @@ function suivreGlisseMini() {
   const L = MINI.liste, R = L.getBoundingClientRect(), zone = 70;
   const v = GM.y < R.top + zone ? -((R.top + zone - GM.y) / zone) : GM.y > R.bottom - zone ? (GM.y - (R.bottom - zone)) / zone : 0;
   if (v) L.scrollTop += Math.sign(v) * Math.ceil(Math.min(1, Math.abs(v)) ** 2 * 22);
-  // L'étiquette part vers la gauche : à droite, elle sortirait de la fenêtre.
-  GM.etiq.style.transform = `translate(calc(${GM.x - 16}px - 100%), ${GM.y + 14}px)`;
-  GM.cible = cibleMini(GM.y);
-  GM.repere.hidden = !GM.cible;
-  if (GM.cible) { GM.repere.style.width = GM.cible.w + 'px'; GM.repere.style.transform = `translate(${GM.cible.x}px, ${GM.cible.y - 2}px)`; }
+  const d = GM.y - R.top + L.scrollTop - GM.py0;                       // le bloc reste sous le pointeur, défilement compris
+  for (const el of GM.blocEls) el.style.transform = `translate3d(0,${Math.round(d)}px,0)`;
+  const k = placeMini(d);
+  if (k !== GM.k) { GM.k = k; ecarterMinis(k); }
+  const A = GM.autres;
+  GM.cible = k === GM.k0 || !A.length ? null : k < A.length ? {P: A[k].P, apres: false} : {P: A[A.length - 1].P, apres: true};
 }
-function finirGlisseMini() {
+// Où chaque élément est affiché maintenant (avant un changement d'ordre).
+function positions(els) { const m = new Map(); for (const el of els) m.set(el, el.getBoundingClientRect().top); return m; }
+// Chaque élément glisse de son ancienne position vers la nouvelle (technique FLIP : transform seulement).
+function glisserVers(avant, duree, max = Infinity, garder = () => true) {
+  if (!avant || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const v = [];
+  for (const [el, top] of avant) if (el.isConnected) { const r = el.getBoundingClientRect(); if (garder(r)) v.push([el, top - r.top]); }
+  const els = [];
+  for (const [el, dy0] of v) { if (Math.abs(dy0) < 1) continue; const dy = Math.max(-max, Math.min(max, dy0)); el.style.transition = 'none'; el.style.transform = `translate3d(0,${Math.round(dy)}px,0)`; els.push(el); }
+  if (!els.length) return;
+  void document.body.offsetWidth;
+  for (const el of els) { el.style.transition = `transform ${duree}ms cubic-bezier(.23,1,.32,1)`; el.style.transform = ''; }
+  setTimeout(() => els.forEach(el => { if (!el.style.transform) el.style.transition = ''; }), duree + 60);
+}
+// Fin du glisser. Avec anime, les miniatures repartent en douceur de là où elles sont affichées.
+function finirGlisseMini(anime) {
   if (!GM) return;
   cancelAnimationFrame(GM.raf);
   if (GM.actif) {
+    const avant = anime ? positions([...MINI.items.values()].map(it => it.el)) : null;
+    MINI.liste.classList.remove('tri');
+    (GM.enfants || []).forEach(e => { e.el.style.transform = ''; });
     (GM.bloc || []).forEach(P => { const i = MINI.items.get(P.cle); if (i) i.el.classList.remove('en-glisse'); });
     document.body.classList.remove('glisse-page');
-    GM.repere.remove(); GM.etiq.remove();
+    GM = null;
+    return avant;
   }
   GM = null;
 }
@@ -2526,16 +2583,19 @@ document.addEventListener('pointermove', e => {
 document.addEventListener('pointerup', e => {
   if (!GM || e.pointerId !== GM.id) return;
   const {P, el, actif, cible: c} = GM;
-  finirGlisseMini();
+  const avant = finirGlisseMini(true);
   if (!actif) { el.focus({preventScroll: true}); allerMini(P); return; }
-  if (!c) return;
-  deplacer(P, c.P, c.apres);
-  changer();
-  poserMini(P);
+  if (c) {
+    MINI.vers = P.cle;                                                 // la colonne ne défile pas seule pendant la mise à jour
+    deplacer(P, c.P, c.apres);
+    changer();
+  }
+  glisserVers(avant, 240);                                             // sans place : la miniature revient à la sienne
+  if (c) poserMini(P);
 });
-document.addEventListener('pointercancel', e => { if (GM && e.pointerId === GM.id) finirGlisseMini(); });
+document.addEventListener('pointercancel', e => { if (GM && e.pointerId === GM.id) glisserVers(finirGlisseMini(true), 240); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && GM && GM.actif) { e.preventDefault(); finirGlisseMini(); message('Déplacement annulé.', false, 1800); return; }
+  if (e.key === 'Escape' && GM && GM.actif) { e.preventDefault(); glisserVers(finirGlisseMini(true), 240); message('Déplacement annulé.', false, 1800); return; }
   const el = e.target.closest && e.target.closest('#minis .mini');
   const it = el && MINI.items.get(el.dataset.cle);
   if (!it) return;
