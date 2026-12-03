@@ -249,8 +249,9 @@ function construire() {
       const n = w.currentNode;
       if (!/\d/.test(n.nodeValue) || n.parentElement.closest('.champ, [data-image], .besoin-no')) continue;   // les numéros des besoins (01) se calculent à part
       if (P.produit && n.parentElement.classList.contains('sn')) { P.snFiche = n; continue; }
-      // (le numéro d'une étape, « 03 Nous vous l'expédions » dans Office, n'est pas un numéro de partie : il ne change pas)
-      P.textes.push({n, orig: n.nodeValue, lab: !!n.parentElement.closest('.lab, .no, .dans .l b, [data-sous-partie] > .ol') && !n.parentElement.closest('.tt')});
+      // (le numéro d'une étape, « 03 Nous vous l'expédions » dans Office (.tt) ou « 03 Le pare-feu bloque » dans la Cybersécurité (.ch),
+  // n'est pas un numéro de partie : il ne change pas)
+      P.textes.push({n, orig: n.nodeValue, lab: !!n.parentElement.closest('.lab, .no, .dans .l b, [data-sous-partie] > .ol') && !n.parentElement.closest('.tt, .ch')});
     }
     planches.append(art);
     PAGES.push(P);
@@ -941,6 +942,7 @@ const prixMois = n => n == null ? '' : n === 0 ? 'Inclus' : fmt(n) + NB + '€' 
 // Chaque ligne a une clé stable (sa case, sa zone de quantité, sa solution…). Quand sa quantité ou son prix existent déjà dans une
 // page (liste du matériel, « Ajouter cette solution au comparatif », bloc 5), la zone du récapitulatif les montre et la saisie y
 // retourne : la propal dit partout la même chose. Sinon, la saisie est gardée sous « RECAP|clé|q » et « RECAP|clé|p ».
+// Une case peut donner son type dans la source (data-recap-type), comme les services de la Cybersécurité (03/12/2026).
 const ABONNEMENT = /abonnement|télésurveillance|licence|forfait|hébergement|infogérance|sauvegarde en ligne/i;
 const typeDefaut = (nom, partie, materiel) => /maintenance/i.test(nom + ' ' + partie) ? 'maintenance'
   : ABONNEMENT.test(nom) || ABONNEMENT.test(partie) ? 'abonnement' : materiel;
@@ -1000,7 +1002,7 @@ function lignesRecap(pOffre) {
     for (const cb of $$('.cb[data-u]', P.el)) {
       if (!coche(cb)) continue;
       const nom = nomCase(cb), zq = zoneQteBloc(cb.closest(BLOC_CASE));
-      if (nom) ajouter(Object.assign({cle: 'cb|' + cb._cle, nom, defaut: typeDefaut(nom, partie, 'achat'), rang}, zq ? parZone(zq, true) : {}));
+      if (nom) ajouter(Object.assign({cle: 'cb|' + cb._cle, nom, defaut: TYPES_RECAP.includes(cb.dataset.recapType) ? cb.dataset.recapType : typeDefaut(nom, partie, 'achat'), rang}, zq ? parZone(zq, true) : {}));
     }
     // Une quantité tapée sans case à côté (la platine de rue, le moniteur intérieur…) compte aussi.
     for (const q of $$('.qte', P.el)) {

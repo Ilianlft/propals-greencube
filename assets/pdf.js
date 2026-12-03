@@ -390,6 +390,9 @@ function dessinerTexte(D, sortie, noeud, cs, op, o) {
     if (c === 0xA0 || c === 0x202F || c === 0x2009) c = 0x20;
     let f = face, g = P.cmap.get(c);
     if (!g) { f = secours; g = D.faces.get(secours).cmap.get(c); }
+    // Trait d'union insécable (« Wi‑Fi », « multi‑WAN » de la propal Cybersécurité, 03/12/2026) : absent des polices, dessiné
+    // comme un trait d'union ordinaire plutôt que retiré.
+    if (!g && (c === 0x2011 || c === 0x2010)) { c = 0x2D; f = face; g = P.cmap.get(c); if (!g) { f = secours; g = D.faces.get(secours).cmap.get(c); } }
     if (!g) { if (c !== 0x20) D.manquants.add(String.fromCodePoint(c)); fermer(); continue; }
     poser(f, g, x, y, String.fromCodePoint(c));
   }

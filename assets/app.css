@@ -369,3 +369,7 @@ html.export-pdf .slide table.recap-tb tr.rc-sans{display:none}
   .slide .champ:not(.rempli):not(.modif),.slide .vide-impr,.slide [data-image]:not(.a-image),.slide .ecran-seul{visibility:hidden!important}
   .slide .retirer-image{display:none!important}
 }
+/* Cybersécurité (03/12/2026) : ses pages comptent sur la taille et l'interligne de la page d'origine (16 px, normal), par exemple
+   le graphique « Ce que disent les chiffres » ; dans le site elles héritaient de ceux du site (14 px, 1,45) et la dernière barre
+   finissait sur la légende. */
+#planches article.page[data-src="cyber"] .slide{font-size:16px;line-height:normal}
