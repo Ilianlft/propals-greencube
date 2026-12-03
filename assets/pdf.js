@@ -27,7 +27,9 @@ const recues = new Map();
 window.__pdfDonnee = (id, d) => recues.set(id, d);
 const script = src => new Promise((ok, ko) => {
   const s = document.createElement('script');
-  s.src = src;
+  // En ligne, la version de la publication (window.GC_VERSION, posée par outils/publier-en-ligne.js) évite qu'un navigateur garde
+  // les données d'avant (03/12/2026).
+  s.src = src + (window.GC_VERSION ? '?v=' + window.GC_VERSION : '');
   s.onload = () => { s.remove(); ok(); };
   s.onerror = () => { s.remove(); ko(new Error('fichier manquant : ' + src)); };
   document.head.append(s);
