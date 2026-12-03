@@ -37,11 +37,19 @@ button,input,select{font:inherit;color:inherit}
 /* ---------- vues ---------- */
 .vue{display:none}
 .vue.active{display:block}
-#vue-propal.active{display:grid;grid-template-columns:372px minmax(0,1fr) 212px;height:calc(100vh - 60px)}
-#vue-propal.active.minis-fermees{grid-template-columns:372px minmax(0,1fr) 48px}
+#vue-propal.active{--gauche:372px;--droite:212px;display:grid;grid-template-columns:var(--gauche) minmax(0,1fr) var(--droite);height:calc(100vh - 60px)}
+#vue-propal.active.minis-fermees{--droite:48px}
+#vue-propal.active.panneau-ferme{--gauche:48px}
 
 /* ---------- panneau de gauche ---------- */
 .panneau{overflow:auto;background:var(--pap);border-right:1px solid var(--ligne);padding:4px 22px 80px}
+/* Bouton « Masquer » du panneau, toujours visible en haut ; panneau replié : un bouton vertical, comme la colonne des pages. */
+.panneau-tete{position:sticky;top:-4px;z-index:3;display:flex;justify-content:flex-end;margin:0 -22px;padding:12px 22px 8px;background:var(--pap)}
+.panneau-bascule{font-size:12px}
+.panneau-ferme .panneau{overflow:hidden;padding:0}
+.panneau-ferme .panneau>.bloc{display:none}
+.panneau-ferme .panneau-tete{position:static;justify-content:center;margin:0;padding:16px 0}
+.panneau-ferme .panneau-bascule{writing-mode:vertical-rl;transform:rotate(180deg);font-size:13px}
 #panneau .bloc{padding:20px 0 22px;border-bottom:1px solid var(--ligne)}
 #panneau .bloc:last-child{border-bottom:0}
 #panneau .bloc h2{display:flex;align-items:baseline;gap:10px;margin:0 0 14px;font-family:"Sofia Sans Condensed Black";font-weight:400;font-size:21px;line-height:1;text-transform:uppercase;color:var(--noir)}
@@ -258,6 +266,16 @@ html.export-pdf .slide table.recap-tb tr.rc-sans{display:none}
 .rc-menu button[aria-checked="true"]{background:#eef2d6}
 .rc-menu b{display:block;font-size:13px;font-weight:600}
 .rc-menu i{display:block;font-size:11px;font-style:normal;color:#56625f}
+/* Propositions des fiches produits pendant la saisie (03/12/2026) : pas d'animation, la liste suit chaque frappe. */
+.sugg{position:fixed;z-index:3000;min-width:260px;max-width:360px;padding:6px;background:#fff;border:1px solid #cfd0c5;border-radius:10px;box-shadow:0 10px 24px hsla(0,0%,0%,.18);font-family:"Montserrat",sans-serif}
+.sugg-t{padding:6px 8px 4px;font-size:12px;font-weight:600;color:#56625f}
+.sugg-o{padding:7px 8px;border-radius:7px;color:#1d2a28;cursor:pointer}
+.sugg-o[aria-selected="true"]{background:#eef2d6}
+.sugg-o[aria-disabled="true"]{cursor:default;color:#8d948a}
+.sugg-o b{display:block;font-size:13px;font-weight:600}
+.sugg-o i{display:block;font-size:12px;font-style:normal;color:#56625f}
+.sugg-o[aria-disabled="true"] i{color:#8d948a}
+.sugg-pied{margin-top:4px;padding:8px 8px 4px;border-top:1px solid #e4e4dc;font-size:12px;color:#56625f}
 .slide table.recap-tb tr.total td{height:40px}
 
 /* ---------- bibliothèque ---------- */
@@ -342,6 +360,12 @@ html.export-pdf .slide table.recap-tb tr.rc-sans{display:none}
 .slide tr:hover .suppr-ligne{background:var(--cit)}
 .slide tr.sans-montant td{opacity:.45}
 .slide tr.sans-montant td.avec-suppr .suppr-ligne{opacity:1}
+/* Le comparatif, colonne Green Cube : chaque ligne par mois ou à l'achat (03/12/2026). La pastille « par mois » reste à l'écran,
+   « achat » sort dans le PDF. Même police que les en-têtes du tableau. */
+.slide .type-comp{display:inline-block;margin-right:10px;padding:0 8px;border:1px solid #6f7a6c;border-radius:10px;font-family:"Sofia Sans Condensed ExtraBold";font-weight:400;font-size:11px;line-height:18px;letter-spacing:.08em;text-transform:uppercase;color:#a9b2a6;vertical-align:1px;cursor:pointer;user-select:none;-webkit-user-select:none}
+.slide .type-comp:hover,.slide .type-comp:focus-visible{border-color:var(--cit);color:var(--cit);outline:none}
+.slide .type-comp.achat{background:var(--cit);border-color:var(--cit);color:var(--noir)}
+.slide tr:not(.a-contenu) .type-comp{display:none}
 .comp-retirees{width:calc(1280px * var(--k));margin:-14px auto 44px;padding:12px 18px 14px;background:var(--pap);border-left:4px solid var(--cit);font-size:14px}
 .comp-retirees.hors{display:none}
 .comp-retirees b{font-weight:600;color:var(--noir);margin-right:10px}

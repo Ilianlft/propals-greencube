@@ -146,7 +146,8 @@ function nouvelle() {
     ordre: null,                                    // l'ordre des pages quand le commercial en a déplacé
     // Le comparatif (01/12/2026) : les lignes calculées que le commercial a retirées (« gc:Maintenance », « auj:Wi-Fi (Orange) »…)
     // et, pour une ligne calculée qu'il a modifiée à la main, la ligne qu'elle remplace (clé de la zone → clé de la ligne).
-    comp: {retires: [], remplace: {}},
+    // Depuis le 03/12/2026 : les lignes Green Cube payées à l'achat (clé de la ligne calculée, sinon de sa zone → true).
+    comp: {retires: [], remplace: {}, achats: {}},
   };
 }
 function normaliser(p) {
@@ -161,7 +162,8 @@ function normaliser(p) {
   o.ordre = Array.isArray(o.ordre) ? o.ordre.filter(k => typeof k === 'string') : null;
   const c = p && p.comp && typeof p.comp === 'object' ? p.comp : {};
   o.comp = {retires: (Array.isArray(c.retires) ? c.retires : []).filter(k => typeof k === 'string'),
-            remplace: Object.fromEntries(Object.entries(c.remplace && typeof c.remplace === 'object' ? c.remplace : {}).filter(([, v]) => typeof v === 'string'))};
+            remplace: Object.fromEntries(Object.entries(c.remplace && typeof c.remplace === 'object' ? c.remplace : {}).filter(([, v]) => typeof v === 'string')),
+            achats: Object.fromEntries(Object.entries(c.achats && typeof c.achats === 'object' ? c.achats : {}).filter(([, v]) => v === true))};
   return o;
 }
 // Un bundle lu dans une propal, dans le navigateur ou dans un fichier : seuls les produits connus et des quantités de 1 à 999.
@@ -283,6 +285,18 @@ function construire() {
     }
     COMP_RETIREES = Object.assign(document.createElement('aside'), {className: 'comp-retirees'});
     pc.page.after(COMP_RETIREES);
+    // Depuis le 03/12/2026, chaque ligne Green Cube se paie par mois ou à l'achat (Ilian : « dans la partie un seul partenaire, il faut
+    // qu'on puisse choisir en HT par mois, ou un achat tout court »). La pastille devant le prix bascule ; « achat » sort dans le PDF,
+    // « par mois » reste à l'écran (l'en-tête dit déjà « € HT / mois »). L'achat sort du total par mois et se déduit de l'économie.
+    for (const u of COMP.gc) {
+      const z = pc.unites.get(u + 1), td = z && z.closest('td');
+      if (td) td.insertAdjacentHTML('afterbegin', `<span class="type-comp ecran-seul" role="button" tabindex="0" aria-pressed="false" data-type-comp="${u}">par mois</span>`);
+    }
+    const lib = pc.unites.get(66);
+    if (lib) lib.insertAdjacentHTML('afterend', '<span class="achat-total"></span>');
+    const ans = pc.unites.get(COMP.ans), phrase = ans && ans.closest('.t');
+    const fin = phrase && [...phrase.childNodes].reverse().find(n => n.nodeType === 3 && /ans\.\s*$/.test(n.textContent));
+    if (fin) { fin.textContent = fin.textContent.replace(/\.\s*$/, ''); fin.after(Object.assign(document.createElement('span'), {className: 'fin-eco', textContent: '.'})); }
   }
   PAGES.filter(P => P.src.type === 'module').forEach(P => {
     const pt = P.src.parties.find(p => p.id === P.partie);
@@ -890,28 +904,38 @@ function calculer() {
     placer('auj', gauche, libresA);
     placer('gc', droite, libres);
     // Les totaux suivent ce qui est écrit dans les lignes, calculé ou tapé à la main.
-    const somme = lignes => {
+    const somme = (lignes, garder = () => true) => {
       let t = 0, vu = false;
       for (const u of lignes) {
+        if (!garder(u)) continue;
         const nom = texte(pComp.unites.get(u)), n = nombre(texte(pComp.unites.get(u + 1)));
         if (nom || n != null) { vu = true; t += n || 0; }
       }
       return vu ? t : null;
     };
-    const Ls = somme(COMP.auj), Rs = somme(COMP.gc);
+    // Côté Green Cube, le total est par mois ; les lignes à l'achat sont additionnées à part (03/12/2026).
+    const Ls = somme(COMP.auj), Rm = somme(COMP.gc, u => !enAchat(u)), achats = somme(COMP.gc, enAchat);
+    const Rs = Rm != null ? Rm : achats != null ? 0 : null, A = achats || 0;
     if (Ls != null) auto(pComp, COMP.aujTotal, fmt(Ls));
     if (Rs != null) auto(pComp, COMP.gcTotal, fmt(Rs));
+    const at = $('.achat-total', pComp.el);
+    if (at) at.textContent = A > 0 ? ` par mois · achat ${fmt(A)}${NB}€${NB}HT` : '';
     const L = nombre(texte(pComp.unites.get(COMP.aujTotal))), R = nombre(texte(pComp.unites.get(COMP.gcTotal)));
-    CHIFFRES = {L, R, actuel: p01 ? nombre(texte(p01.unites.get(U01.montant))) : null};
+    CHIFFRES = {L, R, achat: A, actuel: p01 ? nombre(texte(p01.unites.get(U01.montant))) : null};
+    // L'économie par an compare les prix par mois ; sur plusieurs années, l'achat est déduit. Pas d'économie au bout : rien de calculé.
     if (L != null && R != null && L > R) {
       const ans = nombre(texte(pComp.unites.get(COMP.ans))) || 5;
-      const eco = (L - R) * 12;
-      auto(pComp, COMP.eco, fmt(Math.round(eco)));
-      auto(pComp, COMP.pourcent, String(Math.round((L - R) / L * 100)));
-      auto(pComp, COMP.ans, String(ans));
-      auto(pComp, COMP.ecoTotal, fmt(Math.round(eco * ans)));
-      Object.assign(CHIFFRES, {eco, ans});
+      const eco = (L - R) * 12, net = eco * ans - A;
+      if (net > 0) {
+        auto(pComp, COMP.eco, fmt(Math.round(eco)));
+        auto(pComp, COMP.pourcent, String(Math.round((L - R) / L * 100)));
+        auto(pComp, COMP.ans, String(ans));
+        auto(pComp, COMP.ecoTotal, fmt(Math.round(net)));
+        Object.assign(CHIFFRES, {eco, ans, net});
+      }
     }
+    const fe = $('.fin-eco', pComp.el);
+    if (fe) fe.textContent = A > 0 ? ', achat déduit.' : '.';
   }
   // Le récapitulatif, en dernier : il reprend les prix tapés à la main dans « Notre offre ».
   majRecap(lignesR, pOffre);
@@ -1369,6 +1393,15 @@ function agencerComparatif(pdf) {
     tr.classList.toggle('a-contenu', contenu);
     tr.classList.toggle('sans-montant', contenu && !montant);
     tr.classList.toggle('hors-pdf', pdf && !montant);
+    const s = tr.querySelector('.type-comp');
+    if (s && COMP.gc.includes(u)) {
+      const ach = contenu && enAchat(u);
+      s.textContent = ach ? 'achat' : 'par mois';
+      s.classList.toggle('achat', ach);
+      s.classList.toggle('ecran-seul', !ach);
+      s.setAttribute('aria-pressed', String(ach));
+      s.title = ach ? 'Payé une fois, à l’achat. Cliquer pour revenir à un prix par mois.' : 'Prix par mois. Cliquer pour passer en achat (payé une fois).';
+    }
   }
   // L'encadré « Vous économisez … » ne sort pas sans économie (pas encore calculée, ou Green Cube plus cher) : il aurait des trous.
   const eco = P.unites.get(COMP.eco), boite = eco && eco.closest('.ap-cit');
@@ -1379,6 +1412,17 @@ function modeExport(on) {
   document.documentElement.classList.toggle('export-pdf', on);
   agencer(on);
 }
+// Par mois ou à l'achat (03/12/2026) : le choix suit la ligne calculée qu'une ligne montre, sinon la ligne elle-même.
+function cleType(d) { const a = page(NOM_COMPARATIF).unites.get(d); return S.comp.remplace[a._cle] || LIGNE_AUTO.get(a._cle) || a._cle; }
+const enAchat = d => !!S.comp.achats[cleType(d)];
+function basculerTypeComp(d) {
+  const k = cleType(d), nom = texte(page(NOM_COMPARATIF).unites.get(d)) || 'La ligne';
+  if (S.comp.achats[k]) delete S.comp.achats[k]; else S.comp.achats[k] = true;
+  changer();
+  message(S.comp.achats[k] ? `« ${nom} » passe en achat : payé une fois, hors du total par mois, déduit de l’économie sur plusieurs années.` : `« ${nom} » repasse en prix par mois.`, false, 5000);
+}
+document.addEventListener('click', e => { const s = e.target.closest && e.target.closest('[data-type-comp]'); if (s) basculerTypeComp(+s.dataset.typeComp); });
+document.addEventListener('keydown', e => { const s = e.target.closest && e.target.closest('[data-type-comp]'); if (s && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); basculerTypeComp(+s.dataset.typeComp); } });
 // Modifier une ligne calculée du comparatif la rend au commercial : ses deux cases gardent ce qu'elles montrent, la case touchée prend
 // la saisie, et la ligne calculée ne revient pas plus bas.
 const debutLigne = u => { const n = +u.dataset.u; return [...COMP.gc, ...COMP.auj].find(x => x === n || x + 1 === n); };
@@ -1440,6 +1484,7 @@ function majListe(P) {
 function construirePanneau() {
   const champ = (k, lib, type = 'text', extra = '') => `<label class="champ-form"><span>${lib}</span><input type="${type}" data-info="${k}" autocomplete="off" ${extra}></label>`;
   $('#panneau').innerHTML = `
+  <div class="panneau-tete"><button type="button" class="btn-lien panneau-bascule" data-panneau-bascule aria-controls="panneau">Masquer</button></div>
   <section class="bloc"><h2><span class="no">1</span>Le client</h2>
     ${champ('client', 'Client')}${champ('projet', 'Projet')}
     <div class="deux">${champ('date', 'Date', 'date')}${champ('validite', 'Valable jusqu’au', 'date')}</div>
@@ -1567,11 +1612,12 @@ function majPanneau() {
       + ps.map(P => `<div class="ligne-choix"><label class="choix"><input type="checkbox" data-fiche="${esc(P.produit)}"${S.fiches[P.produit] ? ' checked' : ''}><span>${esc(P.nom)}</span></label>${lien([P])}</div>`).join('') + '</details>';
   }).join('');
   const pg = nom => { const P = page(nom); return P && P.no ? ` (page ${P.no})` : ''; };
-  $('#p-prix-aide').textContent = `Tapez les prix dans « Notre offre »${pg(NOM_OFFRE)} : achat, location, abonnements, maintenance. La location, les abonnements et la maintenance retenus partent dans « Le comparatif »${pg(NOM_COMPARATIF)}, face à ce que le client paie aujourd’hui : dans « Votre situation »${pg('(01) Votre situation')}, cochez ce qui est en place, puis tapez à côté le prestataire et le prix par mois ; chaque ligne arrive dans le comparatif avec son prix. L’achat se paie une fois : il n’entre pas dans ce comparatif par mois. À la fin de chaque partie d’une solution, « Ajouter cette solution au comparatif » y envoie la solution et son prix. Les totaux et l’économie se calculent seuls. Un montant calculé est souligné en pointillé : tapez par-dessus pour le remplacer, videz la zone pour revenir au calcul.`;
+  $('#p-prix-aide').textContent = `Tapez les prix dans « Notre offre »${pg(NOM_OFFRE)} : achat, location, abonnements, maintenance. La location, les abonnements et la maintenance retenus partent dans « Le comparatif »${pg(NOM_COMPARATIF)}, face à ce que le client paie aujourd’hui : dans « Votre situation »${pg('(01) Votre situation')}, cochez ce qui est en place, puis tapez à côté le prestataire et le prix par mois ; chaque ligne arrive dans le comparatif avec son prix. L’achat de « Notre offre » se paie une fois : il n’entre pas dans ce comparatif par mois. Dans la colonne Green Cube du comparatif, la pastille « par mois » devant un prix le passe en achat : il sort du total par mois et se déduit de l’économie sur plusieurs années. À la fin de chaque partie d’une solution, « Ajouter cette solution au comparatif » y envoie la solution et son prix. Les totaux et l’économie se calculent seuls. Un montant calculé est souligné en pointillé : tapez par-dessus pour le remplacer, videz la zone pour revenir au calcul.`;
   const c = CHIFFRES, e = v => v == null ? '–' : fmt(Math.round(v * 100) / 100) + NB + '€';
   $('#p-chiffres').innerHTML = `<dt>Aujourd’hui, par mois</dt><dd>${e(c.L)}</dd><dt>Avec Green Cube, par mois</dt><dd>${e(c.R)}</dd>`
     + `<dt>Économie par an</dt><dd class="eco">${c.eco != null ? e(Math.round(c.eco)) : '–'}</dd>`
-    + (c.eco != null ? `<dt>Sur ${c.ans} ans</dt><dd>${e(Math.round(c.eco * c.ans))}</dd>` : '');
+    + (c.achat > 0 ? `<dt>Avec Green Cube, à l’achat</dt><dd>${e(c.achat)}</dd>` : '')
+    + (c.eco != null ? `<dt>Sur ${c.ans} ans${c.achat > 0 ? ', achat déduit' : ''}</dt><dd>${e(Math.round(c.net))}</dd>` : '');
   const aj = solutionsAjoutees();
   $('#p-chiffres-note').innerHTML = (aj.length ? `<p class="aide">Dans le comparatif : ${aj.map(l => esc(l.nom) + ' (' + (l.aff ? 'inclus' : fmt(l.prix) + NB + '€') + ')').join(', ')}.</p>` : '')
     + (c.L != null && c.R != null && c.L <= c.R
@@ -2434,6 +2480,19 @@ function suivrePageCourante() {
   if (r.top < R.top + 12) L.scrollTop -= R.top + 12 - r.top;
   else if (r.bottom > R.bottom - 12) L.scrollTop += r.bottom - (R.bottom - 12);
 }
+// Le panneau de gauche se replie aussi (03/12/2026, Ilian : « tu peux faire en sorte que je puisse masquer la fenêtre à
+// gauche, là où il y a le client, le commercial etc. ») : les pages prennent la place. Le choix reste dans le navigateur.
+const K_PANNEAU = 'gc-propals-v1:panneau-ferme';
+function fermerPanneau(f, garder = true) {
+  $('#vue-propal').classList.toggle('panneau-ferme', f);
+  const b = $('[data-panneau-bascule]');
+  if (b) { b.textContent = f ? 'Client et solutions' : 'Masquer'; b.title = f ? 'Afficher le panneau : client, commercial, solutions…' : 'Masquer le panneau de gauche'; b.setAttribute('aria-expanded', String(!f)); }
+  if (garder) STOCK.ecrire(K_PANNEAU, f);
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest || !e.target.closest('[data-panneau-bascule]')) return;
+  fermerPanneau(!$('#vue-propal').classList.contains('panneau-ferme'));
+});
 function fermerMinis(f, garder = true) {
   $('#vue-propal').classList.toggle('minis-fermees', f);
   const b = $('[data-minis-bascule]');
@@ -2616,9 +2675,131 @@ document.addEventListener('click', e => {
   fermerMinis(!$('#vue-propal').classList.contains('minis-fermees'));
 });
 
+/* ---------- propositions tirées des fiches produits (03/12/2026) ---------- */
+// Demande d'Ilian : « quand on note un service ou un truc qu'on vend, quand je commence à noter, ça me propose un produit
+// issu d'une fiche produit (seulement dans les endroits style un seul partenaire, notre solution etc.), mais on peut
+// valider sans sélectionner l'un des produits ». Zones concernées, dans la propal courte : le nom et les équipements de
+// « Notre solution », les lignes de « Notre offre » et les services de la colonne Green Cube du comparatif (pas les
+// prestataires actuels du client). Rien n'est choisi d'avance : Entrée garde le texte tapé.
+const PROPOSE = new Set(['[Nom de la solution]', '[Équipement]', '[Service]', '[Matériel, installation, câblage, paramétrage]', '[Télésurveillance, licences, forfaits…]']);
+const simple = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const motsDe = t => simple(t).split(/[^a-z0-9+]+/).filter(Boolean);
+const PROD_FICHES = (() => {
+  const vus = new Set(), L = [];
+  for (const s of FICHES ? FICHES.slides : []) {
+    const d = s.data || {};
+    if (!d.produit || !d.nom || vus.has(d.nom)) continue;
+    vus.add(d.nom);
+    L.push({nom: d.nom, famille: (d.famille || '').replace(' : ', ', '), mots: motsDe(d.nom), motsF: motsDe(d.famille || '')});
+  }
+  return L;
+})();
+let SUGG = null;
+const proposable = u => !!u && !!u._page && u._page.src.cle === 'courte' && PROPOSE.has(u._phTexte);
+// Chaque mot tapé doit commencer un mot du nom ou de la famille ; le nom passe avant la famille.
+function chercherProduits(q) {
+  const mots = motsDe(q), res = [];
+  if (!mots.length) return res;
+  for (const p of PROD_FICHES) {
+    let s = 0;
+    for (const m of mots) {
+      const i = p.mots.findIndex(w => w.startsWith(m));
+      if (i >= 0) s += i === 0 ? 4 : 2;
+      else if (p.motsF.some(w => w.startsWith(m))) s += 1;
+      else { s = -1; break; }
+    }
+    if (s >= 0) res.push([s, p]);
+  }
+  return res.sort((a, b) => b[0] - a[0] || a[1].nom.localeCompare(b[1].nom, 'fr')).slice(0, 6).map(x => x[1]);
+}
+// Le morceau en cours : ce qui suit la dernière virgule (« Installation, caméra » propose des caméras).
+function morceau(t) { const j = t.lastIndexOf(','); return {avant: j < 0 ? '' : t.slice(0, j + 1).trimEnd() + ' ', q: t.slice(j + 1).trim()}; }
+// Un produit tient-il dans l'emplacement ? On l'essaie le temps d'une mesure, puis on remet le texte et le curseur.
+function tient(u, texte) {
+  const t0 = u.textContent, sel = getSelection(), off = sel.anchorNode && u.contains(sel.anchorNode) ? sel.anchorOffset : null;
+  u.textContent = texte;
+  const x = exces(u);
+  u.textContent = t0;
+  if (off != null && u.firstChild) { const r = document.createRange(); r.setStart(u.firstChild, Math.min(off, u.firstChild.length)); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); }
+  else if (off != null) caretFin(u);
+  return !(x > 0.5 && x > (u._exces || 0) + 0.5);
+}
+function proposer(u) {
+  const t = u.textContent, {avant, q} = morceau(t);
+  const items = q && t.trim() !== u._phTexte && t !== u._choisi ? chercherProduits(q) : [];
+  // Rien à proposer, ou le texte est déjà ce produit : la liste se ferme.
+  if (!items.length || (items.length === 1 && simple(items[0].nom) === simple(q))) { fermerSugg(); return; }
+  const ok = items.map(p => tient(u, avant + p.nom));
+  if (!SUGG || SUGG.u !== u) {
+    fermerSugg();
+    const el = document.createElement('div');
+    el.className = 'sugg'; el.id = 'sugg-produits'; el.setAttribute('role', 'listbox'); el.setAttribute('aria-label', 'Produits des fiches');
+    document.body.append(el);
+    SUGG = {u, el};
+    u.setAttribute('aria-autocomplete', 'list'); u.setAttribute('aria-controls', 'sugg-produits'); u.setAttribute('aria-expanded', 'true');
+  }
+  Object.assign(SUGG, {items, ok, avant, i: -1});
+  SUGG.el.innerHTML = '<div class="sugg-t">Produits des fiches</div>'
+    + items.map((p, i) => `<div class="sugg-o" role="option" id="sugg-o${i}" data-sugg="${i}" aria-selected="false"${ok[i] ? '' : ' aria-disabled="true"'}><b>${esc(p.nom)}</b><i>${esc(p.famille)}${ok[i] ? '' : ' · trop long pour cet emplacement'}</i></div>`).join('')
+    + '<div class="sugg-pied">Choisissez un produit, ou continuez à écrire votre propre texte.</div>';
+  u.removeAttribute('aria-activedescendant');
+  placerSugg();
+}
+function placerSugg() {
+  if (!SUGG) return;
+  const r = SUGG.u.getBoundingClientRect(), m = SUGG.el;
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
+  m.style.top = (r.bottom + 6 + m.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - m.offsetHeight - 6) : r.bottom + 6) + 'px';
+}
+function marquerSugg(i) {
+  SUGG.i = i;
+  SUGG.el.querySelectorAll('.sugg-o').forEach((o, j) => o.setAttribute('aria-selected', String(j === i)));
+  if (i >= 0) SUGG.u.setAttribute('aria-activedescendant', 'sugg-o' + i); else SUGG.u.removeAttribute('aria-activedescendant');
+}
+function choisirSugg(i) {
+  if (!SUGG || !SUGG.ok[i]) return;
+  const {u, avant, items} = SUGG;
+  fermerSugg();
+  u.textContent = avant + items[i].nom;
+  u._choisi = u.textContent;                                           // la liste ne se rouvre pas sur le produit choisi
+  caretFin(u);
+  u.dispatchEvent(new Event('input', {bubbles: true}));               // enregistré comme une saisie
+}
+function fermerSugg() {
+  if (!SUGG) return;
+  SUGG.el.remove();
+  ['aria-expanded', 'aria-controls', 'aria-activedescendant'].forEach(a => SUGG.u.removeAttribute(a));
+  SUGG = null;
+}
+document.addEventListener('input', e => { const u = e.target; if (u.matches && u.matches('.slide .champ[data-u]') && proposable(u) && document.activeElement === u) proposer(u); });
+document.addEventListener('focusout', e => { if (SUGG && e.target === SUGG.u) fermerSugg(); });
+addEventListener('scroll', e => { if (SUGG && !SUGG.el.contains(e.target)) placerSugg(); }, true);
+addEventListener('resize', () => placerSugg());
+// Clavier, avant le traitement habituel des zones (Entrée valide, Échap annule) : flèches pour choisir, Entrée sur un
+// produit le prend, Entrée sans produit choisi valide le texte tapé, Échap ferme seulement la liste.
+document.addEventListener('keydown', e => {
+  if (!SUGG || e.target !== SUGG.u) return;
+  const n = SUGG.items.length;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); e.stopPropagation();
+    let i = SUGG.i;
+    for (let k = 0; k <= n; k++) { i = e.key === 'ArrowDown' ? (i + 1 > n - 1 ? -1 : i + 1) : (i - 1 < -1 ? n - 1 : i - 1); if (i < 0 || SUGG.ok[i]) break; }
+    marquerSugg(i);
+  } else if (e.key === 'Enter' && SUGG.i >= 0) { e.preventDefault(); e.stopPropagation(); choisirSugg(SUGG.i); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermerSugg(); }
+  else if (e.key === 'Tab' || e.key === 'Enter') fermerSugg();
+}, true);
+document.addEventListener('pointerdown', e => {
+  const o = SUGG && e.target.closest && e.target.closest('.sugg-o');
+  if (SUGG && e.target.closest && e.target.closest('.sugg')) e.preventDefault();   // la zone garde le curseur
+  if (o) choisirSugg(+o.dataset.sugg);
+});
+document.addEventListener('pointerover', e => { const o = SUGG && e.target.closest && e.target.closest('.sugg-o'); if (o && SUGG.ok[+o.dataset.sugg]) marquerSugg(+o.dataset.sugg); });
+
 /* ---------- démarrage ---------- */
 construire();
 construirePanneau();
+fermerPanneau(!!STOCK.lire(K_PANNEAU), false);
 construireMinis();
 const derniere = STOCK.lire(K_DERNIERE);
 const p = derniere && STOCK.lire(kPropal(derniere));
