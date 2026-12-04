@@ -187,6 +187,11 @@ body.glisse-page{user-select:none;-webkit-user-select:none}
 .slide .champ:focus{box-shadow:0 0 0 2px var(--oli);background:rgba(255,255,255,.4)}
 /* Une zone remplie prend la couleur du texte qui l'entoure (dans un tableau : celle de la case, claire sur un aplat noir). */
 .slide .champ.rempli{color:inherit!important}
+/* (3.6) Les durées de votre contrat (04/12/2026) : sur la barre noire, la durée tapée est blanche (elle héritait du texte foncé et ne se voyait pas). */
+.slide .barre-d.fd .v{color:var(--blanc)}
+/* (3.1) Vos téléphones et casques (04/12/2026) : une carte cochée cache l'autre, et la carte restante se centre (app.js, agencerCartesChoix). */
+.slide .carte.ph.choix-cache{display:none!important}
+.slide.choix-seul > .carte.ph:not(.choix-cache){left:376px!important}
 .slide .champ.auto{text-decoration:underline dotted;text-decoration-color:rgba(121,141,26,.85);text-underline-offset:4px}
 .slide .cb{cursor:pointer}
 .slide .cb:hover{box-shadow:0 0 0 3px rgba(121,141,26,.35)}

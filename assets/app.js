@@ -86,10 +86,25 @@ const U01 = {prestataire: 17, montant: 18};
 // Depuis le 12/11/2026 (demande d'Ilian) : chaque case de « Ce que vous avez déjà » (zones 5 à 16) a son prestataire (19 à 30)
 // et son prix par mois (31 à 42), visibles seulement quand la case est cochée. Ils remplissent les prestataires, le total
 // payé aujourd'hui et la colonne « Aujourd'hui » du comparatif (service, prestataire, prix).
-// Depuis le 04/12/2026 (Ilian : « une colonne achat a cocher, et une partie location […] simplement deux cases a cocher ») :
-// deux cases par ligne, achat (5 à 16, les cases d'avant) et location (54 à 65). Une ligne est en place si l'une des deux est cochée.
-const SIT01 = {cases: 5, location: 54, prestataires: 19, prix: 31, nb: 12};
-const enPlace01 = (P, k) => [SIT01.cases + k, SIT01.location + k].some(u => { const cb = P.unites.get(u); return !!cb && coche(cb); });
+// Le 04/12/2026, deux colonnes Achat et Location (cases 54 à 65) ; le même jour, Ilian : « je reveux une seule colonne, mais en dessous
+// de la liste, je veux une case "location" si jamais ca a été loué, c'est tout. Juste une case location » : une case par ligne (5 à 16)
+// et une seule case « Location » sous la liste (66), qui ne change aucun calcul. Les propals faites avec les deux colonnes : voir migrerLocation01.
+const SIT01 = {cases: 5, prestataires: 19, prix: 31, nb: 12, location: 66, anciennesLocation: 54};
+const enPlace01 = (P, k) => { const cb = P.unites.get(SIT01.cases + k); return !!cb && coche(cb); };
+function migrerLocation01() {
+  // Une ligne cochée en location (ancienne case 54 + k) reste en place, et la case « Location » sous la liste se coche.
+  const P = page('(01) Votre situation'), cb0 = P && P.unites.get(SIT01.cases);
+  if (!cb0) return;
+  const cle = u => cb0._cle.replace(/\|\d+$/, '|' + u), a = k => Object.prototype.hasOwnProperty.call(S.cases, k);
+  let loue = false;
+  for (let k = 0; k < SIT01.nb; k++) {
+    const vieille = cle(SIT01.anciennesLocation + k);
+    if (!a(vieille)) continue;
+    if (S.cases[vieille]) { S.cases[cle(SIT01.cases + k)] = true; loue = true; }
+    delete S.cases[vieille];
+  }
+  if (loue && !a(cle(SIT01.location))) S.cases[cle(SIT01.location)] = true;
+}
 // Depuis le 01/12/2026 (notes d'Ilian) : « Ce dont vous avez besoin » propose cinq besoins à cocher (case, texte, et pour « Autre » son titre).
 // Non coché : grisé dans le site, absent du PDF, et les besoins cochés se partagent la place.
 const BESOINS = [{cb: 43, txt: 48}, {cb: 44, txt: 49}, {cb: 45, txt: 50}, {cb: 46, txt: 51}, {cb: 47, txt: 52, titre: 53}];
@@ -1389,8 +1404,8 @@ function rendreUnite(u) {
     const c = coche(u);
     u.classList.toggle('coche', c);
     u.setAttribute('aria-checked', String(c));
-    const ligne = u.closest('.sit-l');               // (01) : le prestataire et le prix n'apparaissent que si la case achat ou location est cochée
-    if (ligne) ligne.classList.toggle('actif', [...ligne.querySelectorAll('.cb')].some(x => coche(x)));
+    const ligne = u.closest('.sit-l');               // (01) : le prestataire et le prix n'apparaissent que si la case est cochée
+    if (ligne) ligne.classList.toggle('actif', c);
     return;
   }
   if (u.hasAttribute('data-image')) {
@@ -1566,8 +1581,60 @@ function agencerComparatif(pdf) {
   const eco = P.unites.get(COMP.eco), boite = eco && eco.closest('.ap-cit');
   if (boite) boite.classList.toggle('hors-pdf', pdf && !(nombre(texte(eco)) > 0));
 }
-function agencer(pdf) { agencerBesoins(pdf); agencerOffre(pdf); agencerComparatif(pdf); }
-function modeExport(on) {
+function agencer(pdf) { agencerBesoins(pdf); agencerOffre(pdf); agencerComparatif(pdf); agencerCartesChoix(); agencerDurees(); }
+/* ---------- cartes au choix : une carte cochée cache les autres (04/12/2026) ----------
+   Ilian : « dans la partie vos téléphones et casques, je veux faire en sorte que quand l'un est coché, on ne voit plus l'autre ».
+   Dans le site comme dans le PDF : dès qu'une carte .carte.ph est cochée, les cartes non cochées de la page disparaissent
+   (classe « choix-cache ») et la carte restante se centre (classe « choix-seul » sur la slide). Rien de coché : tout se voit. */
+function agencerCartesChoix() {
+  for (const sl of $$('.slide')) {
+    const cartes = [...sl.children].filter(c => c.matches('.carte.ph') && c.querySelector('.cb'));
+    if (!cartes.length) continue;
+    const choisies = cartes.filter(c => [...c.querySelectorAll('.cb')].some(cb => cb.classList.contains('coche')));
+    cartes.forEach(c => c.classList.toggle('choix-cache', !!choisies.length && !choisies.includes(c)));
+    sl.classList.toggle('choix-seul', choisies.length === 1);
+  }
+}
+/* ---------- les durées du contrat : une barre par durée, longueur proportionnelle (04/12/2026) ----------
+   Ilian : « Les barres doivent aussi s'adapter a la longueur des autres barres, barre plus grande = numéro plus grand ».
+   Chaque durée tapée est ramenée en mois (« 21 trimestres » = 63, « 3 ans » = 36) ; la plus longue va jusqu'au bord (774 px depuis l'axe),
+   les autres à proportion, sans jamais descendre sous la place de « Durée » et du chiffre. Une durée plus grande a toujours une barre
+   plus longue. Aucune durée lisible : les longueurs de la page source. */
+const enMois = t => {
+  const m = /(\d+(?:[.,]\d+)?)\s*([a-zéèû]*)/i.exec(t || '');
+  if (!m) return null;
+  const n = parseFloat(m[1].replace(',', '.')), u = m[2].toLowerCase();
+  if (!(n > 0)) return null;
+  return /^trim/.test(u) ? n * 3 : /^(an|ann)/.test(u) ? n * 12 : /^sem/.test(u) ? n / 4.345 : /^jour/.test(u) ? n / 30 : n;
+};
+function agencerDurees(seule) {
+  for (const sl of seule ? [seule] : $$('.slide')) {
+    const barres = [...sl.querySelectorAll('.barre-d')].filter(b => b.getClientRects().length);
+    if (!barres.length) continue;
+    // Pendant la frappe, les barres ne bougent pas : la limite de place du site (exces) annulerait la lettre tapée. Elles s'ajustent en sortant de la zone.
+    const f = document.activeElement;
+    if (f && f.closest && f.closest('.barre-d') && sl.contains(f)) continue;
+    const MAX = 774, ECART = 24;
+    const L = barres.map(b => {
+      if (!b.dataset.l0) b.dataset.l0 = b.style.width;
+      const z = b.querySelector('.champ[data-u]'), lab = b.querySelector('.lab'), v = b.querySelector('.v');
+      const t = z && z.classList.contains('rempli') ? z.textContent.trim() : '';
+      const min = (lab ? lab.offsetLeft + lab.offsetWidth : 0) + 32 + (v ? v.offsetWidth : 0) + 24;
+      return {b, mois: enMois(t), min: Math.ceil(min)};
+    });
+    const max = Math.max(0, ...L.map(x => x.mois || 0));
+    if (!max) { L.forEach(x => { x.b.style.width = x.b.dataset.l0; }); continue; }
+    L.forEach(x => { x.w = Math.min(MAX, Math.max(x.min, x.mois ? Math.round(MAX * x.mois / max) : x.min)); });
+    // plus grande durée = barre plus longue, même quand la place du chiffre impose un minimum
+    const tri = L.filter(x => x.mois).sort((a, c) => a.mois - c.mois);
+    for (let k = 1; k < tri.length; k++) {
+      const a = tri[k - 1], c = tri[k];
+      if (c.mois > a.mois && c.w < a.w + ECART) c.w = Math.min(MAX, a.w + ECART);
+      else if (c.mois === a.mois) c.w = a.w;
+    }
+    L.forEach(x => { x.b.style.width = x.w + 'px'; });
+  }
+}function modeExport(on) {
   document.documentElement.classList.toggle('export-pdf', on);
   agencer(on);
 }
@@ -1710,7 +1777,7 @@ function verifications() {
     if (estMateriel(P) || /Avant et après$/.test(P.nom)) continue;
     P.unites.forEach(u => {
       // Les cases des tableaux sont facultatives ; un texte modifiable a toujours son texte d'origine ; un besoin non coché ne sort pas.
-      if (u.classList.contains('champ') && !u.classList.contains('modif') && !u.closest('td, .besoin.off') && !u.classList.contains('rempli')) vides.push(u);
+      if (u.classList.contains('champ') && !u.classList.contains('modif') && !u.closest('td, .besoin.off, .choix-cache') && !u.classList.contains('rempli')) vides.push(u);
       if (u.hasAttribute('data-image') && !S.images[u._cle]) images.push(u);
     });
   }
@@ -1894,6 +1961,7 @@ function signaler(avant, quoi) {
 function ouvrir(p) {
   $$('.page.ajoutee').forEach(e => e.classList.remove('ajoutee'));
   S = normaliser(p);
+  migrerLocation01();
   // Pages retirées par défaut (data-defaut="retiree" dans la source ; depuis le 02/12/2026, les pages Sécurité « Pour les communes ») :
   // retirées une seule fois par propal. Si le commercial les remet avec « Dans le PDF », son choix est gardé.
   for (const P of PAGES) if (P.s.data && P.s.data.defaut === 'retiree' && !S.defauts[P.cle]) { S.retirees[P.cle] = true; S.defauts[P.cle] = 1; }
