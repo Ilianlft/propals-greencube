@@ -86,7 +86,10 @@ const U01 = {prestataire: 17, montant: 18};
 // Depuis le 12/11/2026 (demande d'Ilian) : chaque case de « Ce que vous avez déjà » (zones 5 à 16) a son prestataire (19 à 30)
 // et son prix par mois (31 à 42), visibles seulement quand la case est cochée. Ils remplissent les prestataires, le total
 // payé aujourd'hui et la colonne « Aujourd'hui » du comparatif (service, prestataire, prix).
-const SIT01 = {cases: 5, prestataires: 19, prix: 31, nb: 12};
+// Depuis le 04/12/2026 (Ilian : « une colonne achat a cocher, et une partie location […] simplement deux cases a cocher ») :
+// deux cases par ligne, achat (5 à 16, les cases d'avant) et location (54 à 65). Une ligne est en place si l'une des deux est cochée.
+const SIT01 = {cases: 5, location: 54, prestataires: 19, prix: 31, nb: 12};
+const enPlace01 = (P, k) => [SIT01.cases + k, SIT01.location + k].some(u => { const cb = P.unites.get(u); return !!cb && coche(cb); });
 // Depuis le 01/12/2026 (notes d'Ilian) : « Ce dont vous avez besoin » propose cinq besoins à cocher (case, texte, et pour « Autre » son titre).
 // Non coché : grisé dans le site, absent du PDF, et les besoins cochés se partagent la place.
 const BESOINS = [{cb: 43, txt: 48}, {cb: 44, txt: 49}, {cb: 45, txt: 50}, {cb: 46, txt: 51}, {cb: 47, txt: 52, titre: 53}];
@@ -810,7 +813,7 @@ function calculer() {
     let total = 0, chiffre = false;
     for (let k = 0; k < SIT01.nb; k++) {
       const cb = p01.unites.get(SIT01.cases + k);
-      if (!cb || !coche(cb)) continue;
+      if (!cb || !enPlace01(p01, k)) continue;
       const prest = texte(p01.unites.get(SIT01.prestataires + k)).replace(/\s+/g, ' ').trim();
       const prix = nombre(texte(p01.unites.get(SIT01.prix + k)));
       if (prest && !prests.some(p => p.toLowerCase() === prest.toLowerCase())) prests.push(prest);
@@ -836,7 +839,7 @@ function calculer() {
     for (const p of pages) if (estMateriel(p)) (p.s.data.grille === 'parc' ? avant : apres).push(...lignesMateriel(p));
     if (!avant.length && p01) for (const u of SITUATION_01[m.cle] || []) {
       const cb = p01.unites.get(u);
-      if (cb && coche(cb)) avant.push({nom: libelleCase(cb), qte: ''});
+      if (cb && enPlace01(p01, u - SIT01.cases)) avant.push({nom: libelleCase(cb), qte: ''});
     }
     for (const [base, lignes] of [[0, avant], [40, apres]]) {
       let L = lignes;
@@ -1386,8 +1389,8 @@ function rendreUnite(u) {
     const c = coche(u);
     u.classList.toggle('coche', c);
     u.setAttribute('aria-checked', String(c));
-    const ligne = u.closest('.sit-l');               // (01) : le prestataire et le prix n'apparaissent que si la case est cochée
-    if (ligne) ligne.classList.toggle('actif', c);
+    const ligne = u.closest('.sit-l');               // (01) : le prestataire et le prix n'apparaissent que si la case achat ou location est cochée
+    if (ligne) ligne.classList.toggle('actif', [...ligne.querySelectorAll('.cb')].some(x => coche(x)));
     return;
   }
   if (u.hasAttribute('data-image')) {
