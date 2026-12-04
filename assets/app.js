@@ -2193,12 +2193,13 @@ function rendreBibliotheque() {
   ANC.fiches.forEach(f => { (groupes[f.groupe] = groupes[f.groupe] || []).push(f); });
   $('#vue-bibliotheque').innerHTML = `<div class="biblio">
     <div class="biblio-tete"><h1>Bibliothèque</h1>
-      <p>Vos propals, les modèles de chaque solution, les PDF déjà produits et les anciennes propals. Tout reste sur cet ordinateur : rien n’est envoyé en ligne.</p>
+      <p>Vos propals, les modèles de chaque solution, les PDF déjà produits et les anciennes propals. ${CPT() && CPT().enLigne ? 'Tout reste sur cet ordinateur, sauf les propals que vous mettez dans « Ma bibliothèque » : elles sont gardées en ligne, sur votre profil.' : 'Tout reste sur cet ordinateur : rien n’est envoyé en ligne.'}</p>
       <div class="actions"><button type="button" class="btn btn-noir" data-action="nouvelle">Nouvelle propal</button><button type="button" class="btn" data-action="ouvrir-fichier">Ouvrir un fichier</button></div></div>
+    ${sectionMaBiblio()}
     <section class="rubrique"><div class="rubrique-tete"><h2>Vos propals</h2><p>Gardées dans ce navigateur. Enregistrez le fichier pour les garder ailleurs.</p></div>
       ${idx.length ? `<table class="liste"><thead><tr><th>Client</th><th>Projet</th><th>Solutions</th><th>Modifiée le</th><th></th></tr></thead><tbody>${idx.map(x => `<tr>
         <td><b>${esc(x.client || 'Sans nom de client')}</b></td><td>${esc(x.projet || '')}</td><td class="discret">${esc((x.solutions || []).join(', ') || 'aucune')}</td><td class="discret">${esc(quand(x.modifie))}</td>
-        <td class="actions"><button type="button" class="btn-lien" data-ouvrir="${esc(x.id)}">Ouvrir</button><button type="button" class="btn-lien" data-dupliquer="${esc(x.id)}">Dupliquer</button><button type="button" class="btn-lien" data-exporter="${esc(x.id)}">Enregistrer le fichier</button><button type="button" class="btn-lien" data-supprimer="${esc(x.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>`
+        <td class="actions"><button type="button" class="btn-lien" data-ouvrir="${esc(x.id)}">Ouvrir</button>${connecte() ? `<button type="button" class="btn-lien" data-biblio-ajouter="${esc(x.id)}">Mettre dans ma bibliothèque</button>` : ''}<button type="button" class="btn-lien" data-dupliquer="${esc(x.id)}">Dupliquer</button><button type="button" class="btn-lien" data-exporter="${esc(x.id)}">Enregistrer le fichier</button><button type="button" class="btn-lien" data-supprimer="${esc(x.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>`
         : '<p class="vide">Aucune propal pour l’instant. Commencez par « Nouvelle propal ».</p>'}
     </section>
     <section class="rubrique"><div class="rubrique-tete"><h2>Vos bundles</h2><p>Le matériel enregistré pour le reprendre dans une autre propal, bloc 5 « Le matériel proposé ». Gardés dans ce navigateur.</p></div>
@@ -2219,7 +2220,63 @@ function rendreBibliotheque() {
       <p class="aide">Relevé du 29/10/2026. Les fichiers restent sur SharePoint (${esc(ANC.source)}), en lecture seule. Ils servent de source pour écrire, pas de modèle à recopier.</p>
       ${ANC.fiches.length ? `<table class="liste" id="anciennes"><thead><tr><th>Fichier</th><th>Marque</th><th>Client</th><th>Ce qui est vendu</th><th>Prix</th></tr></thead><tbody>${Object.entries(groupes).map(([g, fs]) => `<tr class="groupe"><td colspan="5"><b>${esc(g)}</b></td></tr>` + fs.map(f => `<tr><td><b>${esc(f.Fichier)}</b>${f.Slides && f.Slides !== '–' ? `<br><span class="discret">${esc(f.Slides)} slides</span>` : ''}</td><td>${esc(f.Marque)}</td><td>${esc(f.Client || '–')}</td><td>${esc(f['Ce qui est vendu'])}</td><td class="discret">${esc(f.Prix)}</td></tr>`).join('')).join('')}</tbody></table>` : '<p class="vide">La note d’analyse des anciennes propals est introuvable.</p>'}
     </section></div>`;
+  remplirMaBiblio();
 }
+
+/* ---------- ma bibliothèque : les propals du profil connecté (04/12/2026) ----------
+   Ilian : « Il faut qu'on puisse l'enregistrer dans bibliothèque et qu'on puisse la récupérer. » Les profils, les mots de passe et
+   le stockage sont dans assets/comptes.js (window.COMPTES), branché sur Supabase le 04/12/2026, en ligne le même jour ; sans ce
+   fichier, rien de cela n'apparaît. */
+const CPT = () => window.COMPTES || null;
+const connecte = () => !!(CPT() && CPT().actuel());
+const quandFr = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'}); };
+function sectionMaBiblio() {
+  if (!CPT()) return '';
+  const moi = CPT().actuel();
+  return `<section class="rubrique" id="ma-biblio"><div class="rubrique-tete"><h2>Ma bibliothèque</h2>
+    <p>${moi ? `Les propals enregistrées avec votre profil, ${esc(moi.nom)}. ${CPT().enLigne ? 'Elles sont gardées en ligne : vous les retrouvez depuis n’importe quel ordinateur, en vous connectant.' : 'Pour l’instant, elles restent dans ce navigateur.'}` : 'Connectez-vous pour enregistrer vos propals et les retrouver.'}</p></div>
+    ${moi ? '<div class="ma-biblio-liste"><p class="vide">Chargement…</p></div>' : '<button type="button" class="btn btn-noir" data-compte="connexion">Se connecter</button>'}</section>`;
+}
+async function remplirMaBiblio() {
+  const zone = $('#ma-biblio .ma-biblio-liste');
+  if (!zone || !connecte()) return;
+  let L;
+  try { L = await CPT().biblio.liste(); } catch (e) { zone.innerHTML = `<p class="vide">${esc(e.message)}</p>`; return; }
+  zone.innerHTML = L.length ? `<table class="liste"><thead><tr><th>Client</th><th>Projet</th><th>Solutions</th><th>Enregistrée le</th><th></th></tr></thead><tbody>${L.map(x => `<tr>
+      <td><b>${esc(x.client || 'Sans nom de client')}</b></td><td>${esc(x.projet || '')}</td><td class="discret">${esc((x.solutions || []).join(', ') || 'aucune')}</td><td class="discret">${esc(quandFr(x.enregistre))}</td>
+      <td class="actions"><button type="button" class="btn-lien" data-biblio-ouvrir="${esc(x.id)}">Ouvrir</button><button type="button" class="btn-lien" data-biblio-supprimer="${esc(x.id)}">Retirer</button></td></tr>`).join('')}</tbody></table>`
+    : '<p class="vide">Aucune propal enregistrée pour l’instant. Ouvrez une propal, puis « Enregistrer dans ma bibliothèque » en haut.</p>';
+}
+// Sans propal donnée : la propal ouverte. Le résumé (solutions) vient de la liste de ce navigateur.
+async function enregistrerBiblio(p) {
+  if (!connecte()) { message('Connectez-vous d’abord, en haut à droite.', true); return; }
+  if (!p) { if (!S) { message('Ouvrez ou créez d’abord une propal.', true); return; } sauver(); p = S; }
+  const r = (STOCK.lire(K_INDEX) || []).find(x => x.id === p.id) || {};
+  try {
+    await CPT().biblio.enregistrer(p, {client: p.infos.client, projet: p.infos.projet, solutions: r.solutions || []});
+    message(`« ${p.infos.client || 'Sans nom de client'} » est enregistrée dans votre bibliothèque.`);
+    if ($('#vue-bibliotheque').classList.contains('active')) rendreBibliotheque();
+  } catch (e) { message(e.message, true); }
+}
+async function ouvrirBiblio(id) {
+  try {
+    const p = await CPT().biblio.lire(id);
+    if (!p) { message('Cette propal n’est plus dans votre bibliothèque.', true); return; }
+    const ici = STOCK.lire(kPropal(id));
+    if (ici && ici.modifie > p.modifie && !confirm('Ce navigateur a une version plus récente de cette propal, pas encore enregistrée dans votre bibliothèque.\nOuvrir quand même la version de la bibliothèque ? Elle remplacera celle de ce navigateur.')) return;
+    ouvrir(p); sauver();
+    message('Propal récupérée de votre bibliothèque.');
+  } catch (e) { message(e.message, true); }
+}
+async function supprimerBiblio(id) {
+  try {
+    const x = (await CPT().biblio.liste()).find(i => i.id === id);
+    if (!confirm(`Retirer la propal « ${(x && x.client) || 'sans nom'} » de votre bibliothèque ?\nLa copie de ce navigateur (« Vos propals ») ne change pas.`)) return;
+    await CPT().biblio.supprimer(id);
+    rendreBibliotheque();
+  } catch (e) { message(e.message, true); }
+}
+function majCompte() { const b = $('[data-action="biblio-enregistrer"]'); if (b) b.hidden = !connecte(); }
 
 /* ---------- vues et messages ---------- */
 function montrer(v) {
@@ -2261,6 +2318,11 @@ document.addEventListener('click', e => {
   else if (a.action === 'pdf') telechargerPDF();
   else if (a.action === 'fichier') { if (S) exporter(S); else message('Ouvrez ou créez d’abord une propal.', true); }
   else if (a.action === 'nouvelle') ouvrir(nouvelle());
+  else if (a.action === 'accueil') montrer('bibliotheque');                 // le logo en haut à gauche : la page d'accueil (04/12/2026)
+  else if (a.action === 'biblio-enregistrer') enregistrerBiblio();
+  else if (a.biblioOuvrir) ouvrirBiblio(a.biblioOuvrir);
+  else if (a.biblioSupprimer) supprimerBiblio(a.biblioSupprimer);
+  else if (a.biblioAjouter) { const p = STOCK.lire(kPropal(a.biblioAjouter)); if (p) enregistrerBiblio(p); }
   else if (a.action === 'ouvrir-fichier') { $('#choix-fichier').value = ''; $('#choix-fichier').click(); }
   else if (a.action === 'anciens-besoins') {
     if (!confirm('Les anciens besoins sont recopiés dans les bonnes cases ? Ils seront effacés de cette propal.')) return;
@@ -3071,4 +3133,8 @@ construireMinis();
 const derniere = STOCK.lire(K_DERNIERE);
 const p = derniere && STOCK.lire(kPropal(derniere));
 if (p) ouvrir(p); else montrer('bibliotheque');
+// Profils (04/12/2026) : assets/comptes.js affiche les messages du site et prévient quand on se connecte ou se déconnecte.
+window.gcMessage = message;
+majCompte();
+window.addEventListener('compte-change', () => { majCompte(); if ($('#vue-bibliotheque').classList.contains('active')) rendreBibliotheque(); });
 })();

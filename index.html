@@ -6,27 +6,29 @@
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Propals Green Cube</title>
-<link rel="stylesheet" href="assets/propal-nouvelle-charte.css?v=202612041505">
-<link rel="stylesheet" href="assets/app.css?v=202612041505">
-<script>window.GC_VERSION = '202612041505';</script>
-<script src="assets/acces.js?v=202612041505"></script>
-<script src="data/slides.js?v=202612041505"></script>
-<script src="data/anciennes-propals.js?v=202612041505"></script>
+<link rel="stylesheet" href="assets/propal-nouvelle-charte.css?v=202612041448">
+<link rel="stylesheet" href="assets/app.css?v=202612041448">
+<script>window.GC_VERSION = '202612041448';</script>
+<script src="assets/acces.js?v=202612041448"></script>
+<script src="data/slides.js?v=202612041448"></script>
+<script src="data/anciennes-propals.js?v=202612041448"></script>
 </head>
 <body>
 <header class="barre">
-  <div class="barre-marque">
-    <img class="barre-logo" src="img/courte/img/logo-greencube.png" alt="Green Cube Technologies">
+  <button type="button" class="barre-marque" data-action="accueil" title="Accueil : la bibliothèque">
+    <img class="barre-logo" src="img/courte/img/logo-greencube.png" alt="Green Cube Technologies, retour à l’accueil">
     <span class="barre-titre">Propositions commerciales</span>
-  </div>
+  </button>
   <nav class="onglets" role="tablist" aria-label="Vues">
     <button type="button" role="tab" data-vue="bibliotheque" aria-selected="false">Bibliothèque</button>
     <button type="button" role="tab" data-vue="propal" aria-selected="false">Propal en cours</button>
   </nav>
   <div class="barre-actions">
     <span class="etat" id="etat" aria-live="polite"></span>
+    <button type="button" class="btn" data-action="biblio-enregistrer" hidden>Enregistrer dans ma bibliothèque</button>
     <button type="button" class="btn" data-action="fichier">Enregistrer le fichier</button>
     <button type="button" class="btn btn-cit" data-action="pdf">Télécharger le PDF</button>
+    <div class="compte" id="compte"></div>
   </div>
 </header>
 <main>
@@ -40,7 +42,8 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="choix-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="choix-fichier" accept=".json,application/json" hidden>
-<script src="assets/pdf.js?v=202612041505"></script>
-<script src="assets/app.js?v=202612041505"></script>
+<script src="assets/pdf.js?v=202612041448"></script>
+<script src="assets/comptes.js?v=202612041448"></script>
+<script src="assets/app.js?v=202612041448"></script>
 </body>
 </html>
