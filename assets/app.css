@@ -461,3 +461,5 @@ html.export-pdf .slide .rc-per,html.export-pdf .slide .per-choix{display:none}
 .slide .pt.avec-per{position:relative}
 .slide .per-choix{position:absolute;left:0;top:calc(100% + 10px)}
 .slide .per-choix button{padding:4px 10px;font-size:13px}
+/* Récapitulatif sans prix par ligne (03/12/2026) : « / mois · / an » à côté du sous-total de la location, des abonnements et de la maintenance. */
+.slide table.recap-tb tr.rc-st .per-choix{margin-left:12px;vertical-align:middle;position:relative;top:-1px}

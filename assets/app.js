@@ -51,7 +51,7 @@ const PAR_PAGE = 10, NB_PAGES_BUNDLE = 6, MAX_AUTRES = 20;
 // Deux colonnes par page ; au-delà, des pages « (suite) ».
 const RECAP = {cle: 'recap', type: 'recap', titre: 'Récapitulatif', court: 'Récapitulatif'};
 const NB_PAGES_RECAP = 4;
-const NOTE_RECAP = 'Cette page se remplit toute seule et sort toujours en fin de propal. Tout ce qui est coché dans la propal y arrive, rangé en quatre blocs : achat, location, abonnement, maintenance. Le type de chaque ligne est choisi par le site : un clic sur la pastille de couleur à gauche de la ligne le change. Au bout de chaque ligne, « / mois », « / an » ou « achat » dit comment elle se paie (« achat » la range dans le bloc Achat) ; en bas, un total par mois, un total par an et ce qui se paie une fois. La quantité et le prix se tapent dans la ligne ; quand ils viennent d’une page (liste du matériel, solution ajoutée au comparatif, bloc 5), la saisie y retourne aussi. Les sous-totaux remplissent « Notre offre », ramenés à la période de chaque formule (un prix par an y compte pour un douzième d’un prix par mois) (sauf les solutions ajoutées au comparatif, qui y ont déjà leur ligne) ; un prix tapé à la main dans « Notre offre » revient ici en une ligne, ou en « Ajustement du prix ». Une page retirée du PDF n’y compte pas. Rien de coché : la page ne sort pas dans le PDF.';
+const NOTE_RECAP = 'Cette page se remplit toute seule et sort toujours en fin de propal. Tout ce qui est coché dans la propal y arrive, rangé en quatre blocs : achat, location, abonnement, maintenance. Le type de chaque ligne est choisi par le site : un clic sur la pastille de couleur à gauche de la ligne le change. Chaque ligne a son nom et sa quantité, pas de prix : le prix se tape à la main dans le sous-total de chaque bloc, avec « / mois » ou « / an » à côté (l’achat se paie une fois). Chaque sous-total remplit sa formule dans « Notre offre », et un prix tapé et retenu dans « Notre offre » revient ici. Les solutions ajoutées au comparatif y ont déjà leur prix : ne les comptez pas dans le sous-total. En bas, les totaux (à payer une fois, par mois, par an) s’additionnent seuls et se tapent aussi à la main. La quantité se tape dans la ligne ; quand elle vient d’une page (liste du matériel, bloc 5), la saisie y retourne aussi. Une page retirée du PDF n’y compte pas. Rien de coché : la page ne sort pas dans le PDF.';
 let RECAP_PAGES = [[[], []]], RECAP_NB = 0, RECAP_LIGNES = new Map(), RECAP_SOMMES = {}, RECAP_MANQUE = {prix: 0, qte: 0};
 // Les quatre types du récapitulatif (03/12/2026) : chacun sa couleur (du plus foncé au plus clair : vert profond, olive, citron,
 // blanc cerclé), son picto Lucide (licence ISC : tag, calendar-clock, refresh-cw, wrench) et sa façon de payer.
@@ -862,7 +862,7 @@ function calculer() {
       for (const b of $$('[data-offre-per]', c)) b.setAttribute('aria-pressed', String((b.dataset.per === 'an') === an));
     }
     for (const [k, T] of Object.entries(OFFRE_TYPE)) {
-      const s = sommeOffre(lignesR, T, OFFRE_AN[k]), z = pOffre.unites.get(X[k]);
+      const s = sousTotalSaisi(T), z = pOffre.unites.get(X[k]);       // le sous-total tapé dans le récapitulatif (03/12/2026)
       duRecap[k] = s != null && !Object.prototype.hasOwnProperty.call(S.valeurs, z._cle);
       if (s != null && !(k === 'maintenance' && S.maintenance === 'non')) auto(pOffre, X[k], fmt(s));
     }
@@ -1037,12 +1037,10 @@ const ecrirePropre = k => t => { if (t) S.valeurs[k] = t; else delete S.valeurs[
 const parZone = (z, q) => q ? {lireQ: () => brut(z), ecrireQ: ecrirePropre(z._cle)} : {lireP: () => brut(z), ecrireP: ecrirePropre(z._cle)};
 const prixDe = t => /^inclus$/i.test(propre(t)) ? 0 : nombre(t);
 const valeurQ = it => it.fixe ? '' : propre((it.lireQ() || {}).t);
-const valeurP = it => it.fixe ? it.n : prixDe((it.lireP() || {}).t);
 // Par mois, par an ou payé une fois (03/12/2026, Ilian : « dans le récapitulatif, je veux qu'on puisse cocher HT / mois, par An, ou achat
-// direct ») : une ligne garde son prix tel qu'il est tapé ; « Notre offre » et le comparatif le ramènent à leur période (un an = 12 mois).
+// direct »). Depuis le 03/12/2026 (soir), plus de prix par ligne : seuls les prix tapés dans les pages (flèche) et les solutions ajoutées au comparatif gardent leur période.
 const parAn = it => it.type !== 'achat' && !!(it.fixe ? it.an : S.recap.an[it.cle]);
 const periode = it => it.type === 'achat' ? 'fois' : parAn(it) ? 'an' : 'mois';
-const prixPour = (it, an) => { const n = valeurP(it); return n == null ? null : parAn(it) === !!an ? n : an ? n * 12 : n / 12; };
 
 // Toutes les lignes, dans l'ordre de la propal. Seules comptent les pages affichées et gardées pour le PDF.
 function lignesRecap(pOffre) {
@@ -1116,61 +1114,60 @@ function lignesRecap(pOffre) {
 // « Notre offre » et ses quatre formules, dans le vocabulaire du récapitulatif.
 const OFFRE_TYPE = {achat: 'achat', location: 'location', abonnements: 'abonnement', maintenance: 'maintenance'};
 const NOMS_OFFRE = {achat: 'Achat du matériel', location: 'Location du matériel', abonnements: 'Abonnements', maintenance: 'Contrat de maintenance'};
-// La somme des prix d'un type, sans les solutions ajoutées au comparatif (elles y ont déjà leur ligne) : elle remplit « Notre offre ».
-// La somme est par mois, ou par an quand la formule l'est.
-function sommeOffre(lignes, T, an) {
-  let s = 0, vu = false;
-  for (const it of lignes) if (it.type === T && !it.ajout) { const n = prixPour(it, an); if (n != null) { s += n; vu = true; } }
-  return vu ? Math.round(s * 100) / 100 : null;
+// Location, abonnements, maintenance de « Notre offre » : par an si le commercial l'a choisi (dans l'offre ou à côté du sous-total
+// du récapitulatif), sinon par mois.
+const offreAn = k => OFFRE_PERIODE.includes(k) && S.offre.an[k] === true;
+// Depuis le 03/12/2026 (Ilian : « tu peux enlever le prix par ligne dans le recap, et faut qu'on puisse le remplir manuellement », choix
+// « Plus de prix par ligne ») : les lignes n'ont plus de prix ni de période. Chaque bloc a un sous-total tapé à la main, gardé sous
+// « RECAP|st|type », qui remplit sa formule de « Notre offre » ; un prix tapé et retenu dans « Notre offre » s'affiche à sa place.
+// Les totaux s'additionnent seuls et se tapent aussi à la main (« RECAP|tot|fois », « |mois », « |an »).
+const K_OFFRE = {achat: 'achat', location: 'location', abonnement: 'abonnements', maintenance: 'maintenance'};
+const cleST = T => 'RECAP|st|' + T, cleTot = p => 'RECAP|tot|' + p;
+const aValeur = k => Object.prototype.hasOwnProperty.call(S.valeurs, k);
+const perBloc = T => T === 'achat' ? 'fois' : OFFRE_AN[K_OFFRE[T]] ? 'an' : 'mois';
+const sousTotalSaisi = T => aValeur(cleST(T)) ? prixDe(S.valeurs[cleST(T)]) : null;
+// La zone de prix de « Notre offre » pour ce type, quand un prix y est tapé à la main et compte (page gardée, formule retenue).
+function offreMain(T, pOffre) {
+  const z = pOffre && pOffre.unites.get(OFFRE.prix[K_OFFRE[T]]), r = pOffre && pOffre.unites.get(OFFRE.retenue[K_OFFRE[T]]);
+  return z && r && aValeur(z._cle) && coche(r) && pageVisible(pOffre) && !S.retirees[pOffre.cle] ? z : null;
 }
-// Location, abonnements, maintenance de « Notre offre » : par an si le commercial l'a choisi, sinon si toutes leurs lignes chiffrées le sont.
-function offreAn(k, lignes) {
-  if (!OFFRE_PERIODE.includes(k)) return false;
-  if (typeof S.offre.an[k] === 'boolean') return S.offre.an[k];
-  const siennes = lignes.filter(it => it.type === OFFRE_TYPE[k] && !it.ajout && valeurP(it) != null);
-  return siennes.length > 0 && siennes.every(parAn);
+const lireSousTotal = (T, pOffre) => { const z = offreMain(T, pOffre); return z ? {t: S.valeurs[z._cle], src: 'saisie'} : aValeur(cleST(T)) ? {t: S.valeurs[cleST(T)], src: 'saisie'} : null; };
+function ecrireSousTotal(T, pOffre, t) {
+  const z = offreMain(T, pOffre);
+  if (z) delete S.valeurs[z._cle];                       // la saisie d'ici remplace celle de « Notre offre », qui la reprend
+  if (t) S.valeurs[cleST(T)] = t; else delete S.valeurs[cleST(T)];
 }
+const lireTotal = p => aValeur(cleTot(p)) ? {t: S.valeurs[cleTot(p)], src: 'saisie'}
+  : RECAP_SOMMES.total && RECAP_SOMMES.total[p] != null ? {t: fmt(Math.round(RECAP_SOMMES.total[p] * 100) / 100), src: 'auto'} : null;
 // Les quatre blocs, les sous-totaux, les totaux et les pages.
 function majRecap(lignes, pOffre) {
   const blocs = TYPES_RECAP.map(type => ({type, items: lignes.filter(it => it.type === type)}));
-  // Un prix tapé à la main dans « Notre offre », et retenu : si les lignes de son type n'ont pas de prix, il arrive en une ligne
-  // (« Location du matériel ») ; si elles en ont, l'écart arrive en « Ajustement du prix », pour que le sous-total soit celui de l'offre.
-  if (pOffre && pageVisible(pOffre) && !S.retirees[pOffre.cle]) for (const [k, T] of Object.entries(OFFRE_TYPE)) {
-    const z = pOffre.unites.get(OFFRE.prix[k]), r = pOffre.unites.get(OFFRE.retenue[k]);
-    if (!z || !r || !Object.prototype.hasOwnProperty.call(S.valeurs, z._cle) || !coche(r)) continue;
-    const v = prixDe(S.valeurs[z._cle]);
-    if (v == null) continue;
-    const an = T !== 'achat' && !!OFFRE_AN[k];                    // le prix tapé est dans la période de la formule
-    const b = blocs.find(x => x.type === T), prix = b.items.filter(it => !it.ajout).map(it => prixPour(it, an)).filter(n => n != null);
-    const somme = prix.reduce((a, n) => a + n, 0);
-    if (!prix.length) b.items.push({cle: 'offre|' + k, nom: NOMS_OFFRE[k], type: T, fixe: true, n: v, an});
-    else if (Math.abs(v - somme) > 0.005) b.items.push({cle: 'ajustement|' + k, nom: 'Ajustement du prix', type: T, fixe: true, n: Math.round((v - somme) * 100) / 100, an});
-  }
-  // Les sommes, par période : payé une fois, par mois, par an. Chaque bloc a les siennes, le bas du tableau les totaux.
-  const sommes = items => { const r = {}; for (const it of items) { const n = valeurP(it); if (n != null) r[periode(it)] = (r[periode(it)] || 0) + n; } return r; };
-  RECAP_SOMMES = {total: {}};
-  for (const b of blocs) {
-    RECAP_SOMMES[b.type] = sommes(b.items);
-    for (const [p, n] of Object.entries(RECAP_SOMMES[b.type])) RECAP_SOMMES.total[p] = (RECAP_SOMMES.total[p] || 0) + n;
+  // Un bloc sans ligne garde sa place quand il a un prix (tapé ici, ou tapé et retenu dans « Notre offre ») : une ligne à son nom
+  // (« Location du matériel »), puis son sous-total.
+  for (const b of blocs) if (!b.items.length && lireSousTotal(b.type, pOffre)) {
+    const k = K_OFFRE[b.type];
+    b.items.push({cle: 'offre|' + k, nom: NOMS_OFFRE[k], type: b.type, fixe: true});
   }
   const pleins = blocs.filter(b => b.items.length);
+  // Les sommes, par période : payé une fois, par mois, par an. Chaque bloc a son sous-total (tapé à la main), le bas du tableau les totaux.
+  RECAP_SOMMES = {total: {}};
+  const vues = new Set();
+  for (const b of pleins) {
+    const p = perBloc(b.type), v = lireSousTotal(b.type, pOffre), n = v ? prixDe(v.t) : null;
+    vues.add(p);
+    RECAP_SOMMES[b.type] = n == null ? {} : {[p]: n};
+    if (n != null) RECAP_SOMMES.total[p] = (RECAP_SOMMES.total[p] || 0) + n;
+  }
   RECAP_LIGNES = new Map(pleins.flatMap(b => b.items.map(it => [it.cle, it])));
   RECAP_NB = RECAP_LIGNES.size;
-  // Ce qui manque : un prix (sauf dans un bloc dont le prix vient de « Notre offre »), une quantité (sauf pour les lignes fixes).
-  RECAP_MANQUE = {prix: 0, qte: 0};
-  for (const b of pleins) {
-    const global = b.items.some(it => it.cle.startsWith('offre|'));
-    for (const it of b.items) if (!it.fixe) {
-      if (!global && valeurP(it) == null) RECAP_MANQUE.prix++;
-      if (!valeurQ(it)) RECAP_MANQUE.qte++;
-    }
-  }
+  // Ce qui manque : un sous-total sans prix, une quantité (sauf pour les lignes fixes).
+  RECAP_MANQUE = {prix: pleins.filter(b => RECAP_SOMMES[b.type][perBloc(b.type)] == null).length, qte: 0};
+  for (const b of pleins) for (const it of b.items) if (!it.fixe && !valeurQ(it)) RECAP_MANQUE.qte++;
   majFleches();
-  const vues = new Set(pleins.flatMap(b => b.items.map(periode)));
   RECAP_PAGES = paginerRecap(pleins, {fois: vues.has('fois'), mois: vues.has('mois'), an: vues.has('an')});
 }
 const QUAND = {fois: 'payé une fois', mois: 'par mois', an: 'par an'};
-const persDe = b => b.type === 'achat' ? ['fois'] : ['mois', 'an'].filter(p => b.items.some(it => periode(it) === p));
+const persDe = b => [perBloc(b.type)];
 // Deux colonnes par page, remplies à la hauteur : sous l'en-tête du tableau, RECAP_H px pour le nom d'un bloc (34 px), une ligne (28 px),
 // un sous-total (30 px) et un total (40 px). Le nom d'un bloc ne reste pas seul en bas d'une colonne, son sous-total ne part pas seul
 // en haut de la suivante ; un bloc coupé reprend son nom, suivi de « (suite) », en haut de la colonne suivante.
@@ -1217,29 +1214,28 @@ function couper(t, larg, police) {
 }
 const RX = 96, RW = 524, RG = 40, RY = 200, RQ = 56, RP = 132, POLICE_RECAP = '13px Montserrat';
 const SUFFIXE = {fois: NB + '€', mois: NB + '€' + NB + '/' + NB + 'mois', an: NB + '€' + NB + '/' + NB + 'an'};
-const montantRecap = (n, p) => (n < 0 ? '−' : '') + fmt(Math.abs(Math.round(n * 100) / 100)) + SUFFIXE[p];
 const TOTAL_NOM = {fois: 'À payer une fois', mois: 'Total par mois', an: 'Total par an'};
-// Les trois boutons d'une ligne (écran seulement) : par mois, par an, achat.
-const CHOIX_PER = [['mois', '/ mois', 'Payé par mois'], ['an', '/ an', 'Payé par an'], ['fois', 'achat', 'Achat, payé une fois']];
 const tuileRecap = T => `<span class="rc-tuile rc-${T}"><img alt="" src="${ICONES_RECAP[T]}"></span>`;
+// À côté du sous-total de la location, des abonnements et de la maintenance (écran seulement) : par mois ou par an, comme dans « Notre offre ».
+const choixPerBloc = (T, per) => T === 'achat' ? '' : `<span class="per-choix ecran-seul" role="group" aria-label="Sous-total ${TYPE_RECAP[T].nom.toLowerCase()} : par mois ou par an">`
+  + [['mois', '/ mois'], ['an', '/ an']].map(([p, t]) => `<button type="button" data-offre-per="${K_OFFRE[T]}" data-per="${p}" aria-pressed="${p === per}" title="Payé ${QUAND[p]}">${t}</button>`).join('') + '</span>';
 function tableRecap(lignes, x) {
   const larg = RW - RQ - RP - 10 - 20;                  // 20 px pour la pastille du type
   return `<table class="tb recap-tb" style="left:${x}px;top:${RY}px;width:${RW}px"><colgroup><col><col style="width:${RQ}px"><col style="width:${RP}px"></colgroup>`
     + '<thead><tr><th>Ce que vous prenez</th><th class="d">Qté</th><th class="d">Prix HT</th></tr></thead><tbody>'
     + lignes.map(l => {
       if (l.g) return `<tr class="rc-g rc-${l.g}"><td colspan="3">${tuileRecap(l.g)}<span class="rc-titre">${TYPE_RECAP[l.g].nom}</span><span class="rc-quand">${l.quand || TYPE_RECAP[l.g].quand}${l.suite ? ' (suite)' : ''}</span></td></tr>`;
-      if (l.st) return `<tr class="rc-st rc-${l.st}" data-rc-st="${l.st}" data-rc-p="${l.per}"><td colspan="2">Sous-total ${TYPE_RECAP[l.st].nom.toLowerCase()}${l.plusieurs ? ', ' + QUAND[l.per] : ''}</td><td class="d"></td></tr>`;
-      if (l.total) return `<tr class="total" data-rc-tot="${l.total}"><td colspan="2">${TOTAL_NOM[l.total]}</td><td class="d"></td></tr>`;
+      if (l.st) return `<tr class="rc-st rc-${l.st}" data-rc-st="${l.st}" data-rc-p="${l.per}"><td colspan="2">Sous-total ${TYPE_RECAP[l.st].nom.toLowerCase()}${choixPerBloc(l.st, l.per)}</td>`
+        + '<td class="d"><span class="champ" data-u="0" data-rz="st">[Prix]</span><span class="rc-u"></span></td></tr>';
+      if (l.total) return `<tr class="total" data-rc-tot="${l.total}"><td colspan="2">${TOTAL_NOM[l.total]}</td><td class="d"><span class="champ" data-u="0" data-rz="tot">[Total]</span><span class="rc-u"></span></td></tr>`;
       if (l.autres) return `<tr><td colspan="3">… et ${l.autres} autre${l.autres > 1 ? 's' : ''} élément${l.autres > 1 ? 's' : ''}</td></tr>`;
       const it = RECAP_LIGNES.get(l.cle), T = TYPE_RECAP[it.type];
       const pastille = it.fixe
         ? `<span class="rc-pastille rc-${it.type}"></span>`
         : `<button type="button" class="rc-pastille rc-${it.type}" data-rc-ligne="${esc(it.cle)}" title="${T.nom} : cliquez pour changer le type" aria-label="Type : ${T.nom}. Changer le type"></button>`;
+      // Une ligne : la pastille du type, le nom et la quantité. Pas de prix par ligne : il se tape dans le sous-total du bloc.
       const q = it.fixe ? '' : '<span class="champ" data-u="0" data-rz="q">[Qté]</span>';
-      const p = it.fixe ? '' : '<span class="champ" data-u="0" data-rz="p">[Prix]</span><span class="rc-u"></span>';
-      const per = periode(it), choix = it.fixe ? '' : `<span class="rc-per ecran-seul" role="group" aria-label="Paiement de « ${esc(it.nom)} »">`
-        + CHOIX_PER.map(([c, t, titre]) => `<button type="button" data-rc-per="${c}" data-rc-cle="${esc(it.cle)}" aria-pressed="${c === per}" title="${titre}">${t}</button>`).join('') + '</span>';
-      return `<tr class="rc-l" data-rc="${esc(it.cle)}"><td${it.fixe ? '' : ` class="avec-per" title="${esc(it.nom)}"`}>${pastille}<span class="rc-n">${esc(couper(it.nom, larg, POLICE_RECAP))}</span>${choix}</td><td class="d">${q}</td><td class="d"${it.fixe ? ' data-rc-fixe' : ''}>${p}</td></tr>`;
+      return `<tr class="rc-l" data-rc="${esc(it.cle)}"><td title="${esc(it.nom)}">${pastille}<span class="rc-n">${esc(couper(it.nom, larg, POLICE_RECAP))}</span></td><td class="d">${q}</td><td class="d"></td></tr>`;
     }).join('')
     + '</tbody></table>';
 }
@@ -1258,52 +1254,51 @@ function rendreRecap(P, N) {
     else h += cols.map((c, i) => c.length ? tableRecap(c, RX + i * (RW + RG)) : '').join('');
     P.el.innerHTML = h + '<div class="dos t"><span>Proposition commerciale</span><i></i><span class="b">Green Cube Technologies</span></div><div class="num t"></div>';
     for (const tr of $$('tr.rc-l', P.el)) for (const z of $$('.champ[data-rz]', tr)) {
-      const q = z.dataset.rz === 'q', it = RECAP_LIGNES.get(tr.dataset.rc);
-      Object.assign(z, {_page: P, _cle: 'RECAP|' + it.cle + '|' + z.dataset.rz, _ph: z.innerHTML, _phTexte: z.textContent.trim(), _rc: it.cle, _rq: q});
+      const it = RECAP_LIGNES.get(tr.dataset.rc);
+      Object.assign(z, {_page: P, _cle: 'RECAP|' + it.cle + '|q', _ph: z.innerHTML, _phTexte: z.textContent.trim(), _rc: it.cle});
       z.contentEditable = 'plaintext-only';
       z.setAttribute('role', 'textbox');
-      z.setAttribute('aria-label', (q ? 'Quantité : ' : 'Prix : ') + it.nom);
+      z.setAttribute('aria-label', 'Quantité : ' + it.nom);
+    }
+    // Les sous-totaux et les totaux se tapent à la main (03/12/2026).
+    for (const tr of $$('tr[data-rc-st], tr[data-rc-tot]', P.el)) {
+      const z = $('.champ[data-rz]', tr), st = tr.dataset.rcSt, p = tr.dataset.rcTot;
+      Object.assign(z, {_page: P, _cle: st ? cleST(st) : cleTot(p), _ph: z.innerHTML, _phTexte: z.textContent.trim(), _rc: st ? 'st|' + st : 'tot|' + p});
+      z.contentEditable = 'plaintext-only';
+      z.setAttribute('role', 'textbox');
+      z.setAttribute('aria-label', st ? 'Sous-total ' + TYPE_RECAP[st].nom.toLowerCase() + ', prix HT' : TOTAL_NOM[p] + ', prix HT');
     }
   }
   // Les valeurs, les sous-totaux et les totaux suivent chaque saisie sans redessiner le tableau : une zone en cours de saisie garde la main.
+  const pOffre = page(NOM_OFFRE);
   for (const z of $$('.champ[data-rz]', P.el)) {
-    const it = RECAP_LIGNES.get(z._rc);
-    if (!it) continue;
-    Object.assign(z, z._rq ? {_lire: it.lireQ, _ecrire: it.ecrireQ} : {_lire: it.lireP, _ecrire: it.ecrireP});
+    if (z.dataset.rz === 'q') {
+      const it = RECAP_LIGNES.get(z._rc);
+      if (!it) continue;
+      Object.assign(z, {_lire: it.lireQ, _ecrire: it.ecrireQ});
+      rendreUnite(z);
+      continue;
+    }
+    const tr = z.closest('tr'), st = tr.dataset.rcSt, p = tr.dataset.rcP || tr.dataset.rcTot;
+    Object.assign(z, st ? {_lire: () => lireSousTotal(st, pOffre), _ecrire: t => ecrireSousTotal(st, pOffre, t)}
+      : {_lire: () => lireTotal(p), _ecrire: t => { if (t) S.valeurs[cleTot(p)] = t; else delete S.valeurs[cleTot(p)]; }});
     rendreUnite(z);
-    if (!z._rq) z.nextElementSibling.textContent = valeurP(it) != null && /\d/.test(z.textContent) ? SUFFIXE[periode(it)] : '';
-  }
-  for (const td of $$('[data-rc-fixe]', P.el)) { const it = RECAP_LIGNES.get(td.parentElement.dataset.rc); if (it) td.textContent = montantRecap(it.n, periode(it)); }
-  for (const tr of $$('[data-rc-st], [data-rc-tot]', P.el)) {
-    const p = tr.dataset.rcP || tr.dataset.rcTot, s = tr.dataset.rcSt ? RECAP_SOMMES[tr.dataset.rcSt] : RECAP_SOMMES.total;
-    const n = s && s[p] != null ? s[p] : null;
-    tr.cells[1].textContent = n == null ? '' : montantRecap(n, p);
-    tr.classList.toggle('rc-sans', n == null);
+    const v = z._lire();
+    z.nextElementSibling.textContent = v && /\d/.test(z.textContent) ? SUFFIXE[p] : '';
+    tr.classList.toggle('rc-sans', !v);
   }
 }
-// Par mois, par an ou achat, d'un clic sur la ligne du récapitulatif. « Achat » range la ligne dans le bloc Achat ; par mois ou par an,
-// une ligne achetée repasse dans son type d'origine (ou en location). Notre offre, le comparatif et les flèches des pages suivent.
-function choisirPeriode(cle, c) {
-  const it = RECAP_LIGNES.get(cle);
-  if (!it || it.fixe || periode(it) === c) return;
-  let T = it.type;
-  if (c === 'fois') T = 'achat';
-  else if (T === 'achat') T = it.defaut !== 'achat' ? it.defaut : 'location';
-  if (T === it.defaut) delete S.recap.types[cle]; else S.recap.types[cle] = T;
-  if (c === 'an') S.recap.an[cle] = true; else delete S.recap.an[cle];
-  changer();
-  message(`« ${it.nom} » : ${c === 'fois' ? 'achat, payé une fois' : TYPE_RECAP[T].nom.toLowerCase() + (T === 'abonnement' ? ' payé ' : ' payée ') + QUAND[c]}.`);
-  const b = [...$$('[data-rc-per]')].find(x => x.dataset.rcCle === cle && x.dataset.rcPer === c);
-  if (b) b.focus({preventScroll: true});
-}
-// « Notre offre » : la location, les abonnements ou la maintenance par mois ou par an. Le prix calculé passe d'une période à l'autre
-// (× 12 ou ÷ 12), un prix tapé à la main aussi.
+// « Notre offre » : la location, les abonnements ou la maintenance par mois ou par an (aussi à côté du sous-total du récapitulatif).
+// Le prix passe d'une période à l'autre (× 12 ou ÷ 12), qu'il soit tapé dans l'offre ou dans le récapitulatif.
 function choisirPeriodeOffre(k, an) {
   if (!OFFRE_PERIODE.includes(k) || !!OFFRE_AN[k] === an) return;
   S.offre.an[k] = an;
+  const conv = v => fmt(Math.round((an ? v * 12 : v / 12) * 100) / 100);
   const P = page(NOM_OFFRE), z = P && P.unites.get(OFFRE.prix[k]);
   const v = z && Object.prototype.hasOwnProperty.call(S.valeurs, z._cle) ? prixDe(S.valeurs[z._cle]) : null;
-  if (v) S.valeurs[z._cle] = fmt(Math.round((an ? v * 12 : v / 12) * 100) / 100);
+  if (v) S.valeurs[z._cle] = conv(v);
+  const w = sousTotalSaisi(OFFRE_TYPE[k]);
+  if (w) S.valeurs[cleST(OFFRE_TYPE[k])] = conv(w);
   changer();
   message(`${NOMS_OFFRE[k]} : prix HT ${an ? 'par an' : 'par mois'}. Le comparatif et le récapitulatif suivent.`);
 }
@@ -1340,7 +1335,7 @@ function ouvrirMenuType(bouton) {
   m.className = 'rc-menu';
   m.setAttribute('role', 'menu');
   // Choix proposés : ceux de la flèche à côté d'un prix (achat, location par mois, par an), sinon les quatre types (la période se
-  // choisit à côté, dans la ligne du récapitulatif).
+  // choisit à côté du sous-total du bloc).
   const choix = (bouton.dataset.choix || 'achat location abonnement maintenance').split(' ');
   m._fleche = choix.includes('location-an');
   const actuel = m._fleche && it.type === 'location' && parAn(it) ? 'location-an' : it.type;
@@ -1726,7 +1721,7 @@ function verifications() {
     ...(S.bundle.on && !nbBundle ? [{ok: false, texte: 'La page « Matériel proposé » est vide : choisissez le matériel dans le bloc 5', aller: PAGES.find(P => P.src === BUNDLE).el}] : []),
     {ok: RECAP_NB > 0, texte: RECAP_NB ? `Récapitulatif : ${RECAP_NB} élément${RECAP_NB > 1 ? 's' : ''}` : 'Le récapitulatif est vide : rien n’est coché dans la propal (il ne sortira pas)', aller: PAGES.find(P => P.src === RECAP).el},
     ...(RECAP_MANQUE.prix || RECAP_MANQUE.qte ? [{ok: false, aller: PAGES.find(P => P.src === RECAP).el,
-      texte: 'Récapitulatif : lignes à compléter (' + [RECAP_MANQUE.prix && `${RECAP_MANQUE.prix} sans prix`, RECAP_MANQUE.qte && `${RECAP_MANQUE.qte} sans quantité`].filter(Boolean).join(', ') + ')'}] : []),
+      texte: 'Récapitulatif à compléter (' + [RECAP_MANQUE.prix && `${RECAP_MANQUE.prix} ${RECAP_MANQUE.prix > 1 ? 'sous-totaux' : 'sous-total'} sans prix`, RECAP_MANQUE.qte && `${RECAP_MANQUE.qte} ligne${RECAP_MANQUE.qte > 1 ? 's' : ''} sans quantité`].filter(Boolean).join(', ') + ')'}] : []),
     {ok: !!S.maintenance, texte: S.maintenance ? (S.maintenance === 'oui' ? 'Avec contrat de maintenance' : 'Sans contrat de maintenance') : 'Maintenance : avec ou sans contrat ?'},
     {ok: !vides.length, texte: vides.length ? `${vides.length} zone${vides.length > 1 ? 's' : ''} de texte encore vide${vides.length > 1 ? 's' : ''}` : 'Toutes les zones de texte sont remplies', aller: vides[0]},
     {ok: !images.length, texte: images.length ? `${images.length} image${images.length > 1 ? 's' : ''} à ajouter (${[...new Set(images.map(u => u.dataset.image.toLowerCase()))].join(', ')})` : 'Toutes les images sont en place', aller: images[0]},
@@ -2160,7 +2155,6 @@ document.addEventListener('click', e => {
   if (a.vue) montrer(a.vue);
   else if (a.rcLigne) ouvrirMenuType(t);
   else if (a.rcChoix) choisirType(a.rcChoix);
-  else if (a.rcPer) choisirPeriode(a.rcCle, a.rcPer);
   else if (a.offrePer) choisirPeriodeOffre(a.offrePer, a.per === 'an');
   else if (a.action === 'pdf') telechargerPDF();
   else if (a.action === 'fichier') { if (S) exporter(S); else message('Ouvrez ou créez d’abord une propal.', true); }
