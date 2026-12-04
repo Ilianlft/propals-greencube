@@ -88,8 +88,10 @@ const U01 = {prestataire: 17, montant: 18};
 // payé aujourd'hui et la colonne « Aujourd'hui » du comparatif (service, prestataire, prix).
 // Le 04/12/2026, deux colonnes Achat et Location (cases 54 à 65) ; le même jour, Ilian : « je reveux une seule colonne, mais en dessous
 // de la liste, je veux une case "location" si jamais ca a été loué, c'est tout. Juste une case location » : une case par ligne (5 à 16)
-// et une seule case « Location » sous la liste (66), qui ne change aucun calcul. Les propals faites avec les deux colonnes : voir migrerLocation01.
-const SIT01 = {cases: 5, prestataires: 19, prix: 31, nb: 12, location: 66, anciennesLocation: 54};
+// et une seule case « Location » sous la liste (66). Les propals faites avec les deux colonnes : voir migrerLocation01.
+// Le même jour, Ilian : « rajoute le prix a coté de la partie "location" » : son prix par mois (67), visible quand la case est cochée,
+// compté dans « Ce que vous payez aujourd'hui » et dans la colonne « Aujourd'hui » du comparatif (ligne « Location du matériel »).
+const SIT01 = {cases: 5, prestataires: 19, prix: 31, nb: 12, location: 66, prixLocation: 67, anciennesLocation: 54};
 const enPlace01 = (P, k) => { const cb = P.unites.get(SIT01.cases + k); return !!cb && coche(cb); };
 function migrerLocation01() {
   // Une ligne cochée en location (ancienne case 54 + k) reste en place, et la case « Location » sous la liste se coche.
@@ -837,6 +839,8 @@ function calculer() {
       const nom = libelleCase(cb) + (prest ? ' (' + prest + ')' : '');
       lignes01.push({nom: nom.length > 40 ? nom.slice(0, 39).trim() + '…' : nom, prix});
     }
+    const cbLoc = p01.unites.get(SIT01.location), prixLoc = cbLoc && coche(cbLoc) ? nombre(texte(p01.unites.get(SIT01.prixLocation))) : null;
+    if (prixLoc != null) { total += prixLoc; chiffre = true; lignes01.push({nom: 'Location du matériel', prix: prixLoc}); }
     // Deux lignes au plus dans « Vos prestataires actuels » (environ 84 caractères) : au-delà, « et 3 autres ».
     const liste = k => prests.slice(0, k).join(', ') + (k < prests.length ? ` et ${prests.length - k} autre${prests.length - k > 1 ? 's' : ''}` : '');
     let k = prests.length;
