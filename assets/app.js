@@ -840,7 +840,7 @@ function calculer() {
       lignes01.push({nom: nom.length > 40 ? nom.slice(0, 39).trim() + '…' : nom, prix});
     }
     const cbLoc = p01.unites.get(SIT01.location), prixLoc = cbLoc && coche(cbLoc) ? nombre(texte(p01.unites.get(SIT01.prixLocation))) : null;
-    if (prixLoc != null) { total += prixLoc; chiffre = true; lignes01.push({nom: 'Location du matériel', prix: prixLoc}); }
+    if (prixLoc != null) { total += prixLoc; chiffre = true; lignes01.push({nom: 'Location actuelle', prix: prixLoc}); }   // nom distinct de la « Location du matériel » de Green Cube (04/12/2026)
     // Deux lignes au plus dans « Vos prestataires actuels » (environ 84 caractères) : au-delà, « et 3 autres ».
     const liste = k => prests.slice(0, k).join(', ') + (k < prests.length ? ` et ${prests.length - k} autre${prests.length - k > 1 ? 's' : ''}` : '');
     let k = prests.length;
@@ -983,13 +983,22 @@ function calculer() {
       droite = ordre.slice(0, max - 1).concat([{nom: 'Autres services', prix: Math.round(prix * 100) / 100, achat: une && !!reste[0].achat, an: une && !!reste[0].an}]);
     }
     LIGNE_AUTO = new Map(); LIGNE_ACHAT = new Set(); LIGNE_AN = new Set();
-    const placer = (cote, lignes, cases) => lignes.map(l => Object.assign(l, {cle: l.cleGc || cote + ':' + l.nom})).filter(l => !prises.has(l.cle))
+    // Jamais deux fois la même ligne d'un même côté (04/12/2026, Ilian : « des fois on voit 2 fois la partie location dans le comparatif
+    // […] ca ne doit pas arriver ») : une ligne calculée dont le nom est déjà tapé à la main, ou déjà placée, n'est pas ajoutée.
+    const nomN = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const placer = (cote, lignes, cases) => { const vus = new Set((cote === 'gc' ? COMP.gc : COMP.auj).filter(manuelle).map(u => nomN(texte(zc(u)))));
+      const une = new Map();   // deux lignes calculées du même nom et de même période : une seule ligne, prix additionnés
+      lignes = lignes.filter(l => { const k = nomN(l.nom), kp = k + '|' + (l.achat ? 'achat' : l.an ? 'an' : 'mois');
+        if (vus.has(k)) return false;
+        if (une.has(kp)) { une.get(kp).prix += l.prix || 0; return false; }
+        une.set(kp, l); return true; });
+      return lignes.map(l => Object.assign(l, {cle: l.cleGc || cote + ':' + l.nom})).filter(l => !prises.has(l.cle))
       .slice(0, cases.length).forEach((l, k) => {
         auto(pComp, cases[k], l.nom); auto(pComp, cases[k] + 1, l.aff || fmt(l.prix));
         LIGNE_AUTO.set(zc(cases[k])._cle, l.cle);
         if (l.achat) LIGNE_ACHAT.add(l.cle);
         else if (l.an) LIGNE_AN.add(l.cle);
-      });
+      }); };
     placer('auj', gauche, libresA);
     placer('gc', droite, libres);
     // Les totaux suivent ce qui est écrit dans les lignes, calculé ou tapé à la main.
