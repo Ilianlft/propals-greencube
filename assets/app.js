@@ -42,8 +42,9 @@ const FAMILLES = FICHES ? [...new Set(FICHES.slides.map(s => s.data.famille).fil
 const COUPURE = GEN.slides.findIndex(s => /^\(03\)/.test(s.nom));        // les solutions s'insèrent avant (03) Notre offre
 // La page « Matériel proposé » (bundle) : le matériel choisi dans le panneau, avec ses quantités. Au-delà de 10 produits, elle passe sur plusieurs pages
 // (10 et non 12 depuis le 04/11/2026 : en nouvelle charte, six lignes par colonne étaient trop serrées).
+// Depuis le 04/12/2026, une page par solution (télécom, cybersécurité, sécurité…) : 12 pages au plus pour 64 fiches et 20 lignes sans fiche.
 const BUNDLE = {cle: 'bundle', type: 'bundle', titre: 'Matériel proposé', court: 'Matériel proposé'};
-const PAR_PAGE = 10, NB_PAGES_BUNDLE = 6, MAX_AUTRES = 20;
+const PAR_PAGE = 10, NB_PAGES_BUNDLE = 12, MAX_AUTRES = 20;
 // La page « Récapitulatif » (02/12/2026, Ilian : « à chaque fois que je coche quelque chose, je veux qu'à la fin de chaque propal,
 // il y ait une page constante d'un récapitulatif […] un tableau qui récapitule ce qu'on prend »). Toujours après le comparatif.
 // Elle se remplit seule avec ce qui est coché dans les pages gardées pour le PDF : cases des pages, matériel et quantités,
@@ -363,7 +364,7 @@ function pageSolutionAffichee() {
 function pageVisible(P) {
   if (estPageSolution(P)) return pageSolutionAffichee();
   if (P.src === FICHES) return !!P.produit && !!S.fiches[P.produit];     // pas de page d'ouverture : la propal reste courte
-  if (P.src === BUNDLE) return S.bundle.on && P.bundle < pagesBundle(elementsBundle().length);
+  if (P.src === BUNDLE) return S.bundle.on && P.bundle < planBundle().length;
   if (P.src === RECAP) return P.recap < RECAP_PAGES.length;                 // la première page est toujours là
   if (P.src.type !== 'module') return true;
   const m = P.src;
@@ -511,11 +512,26 @@ function infoFiche(P) {
 // Le matériel choisi : les produits dans l'ordre du catalogue, puis le matériel ajouté à la main (sans photo).
 function elementsBundle() {
   const b = S.bundle, L = [];
-  for (const P of PAGES) if (P.produit && b.items[P.produit]) L.push(Object.assign({cle: P.produit, qte: b.items[P.produit]}, infoFiche(P)));
-  for (const a of b.autres) L.push({cle: 'autre:' + a.id, nom: a.nom, sert: a.sert, marque: '', modele: '', photo: null, qte: a.qte});
+  for (const P of PAGES) if (P.produit && b.items[P.produit]) L.push(Object.assign({cle: P.produit, qte: b.items[P.produit], solution: solutionDe(P.s.data.famille)}, infoFiche(P)));
+  for (const a of b.autres) L.push({cle: 'autre:' + a.id, nom: a.nom, sert: a.sert, marque: '', modele: '', photo: null, qte: a.qte, solution: 'Autre matériel'});
   return L;
 }
 const pagesBundle = n => Math.max(1, Math.ceil(n / PAR_PAGE));
+// Une page par solution (04/12/2026, Ilian : « une page pour telecom, une page pour cybersécurité etc. Ca doit être différent
+// en fonction des solutions »). La solution vient de la famille de la fiche ; alarme, contrôle d'accès et vidéoprotection font
+// une seule page Sécurité. Les solutions suivent l'ordre du catalogue, le matériel sans fiche vient en dernier. Au-delà de 10 produits,
+// une solution passe sur plusieurs pages, à parts égales.
+const solutionDe = f => /^Sécurité( :|$)/.test(f || '') ? 'Sécurité' : f || 'Autre matériel';   // pas de \b : « é » n'est pas une lettre pour \b
+function planBundle() {
+  const groupes = new Map();
+  for (const it of elementsBundle()) { if (!groupes.has(it.solution)) groupes.set(it.solution, []); groupes.get(it.solution).push(it); }
+  const plan = [];
+  for (const [solution, L] of groupes) {
+    const nb = pagesBundle(L.length), par = Math.ceil(L.length / nb);
+    for (let i = 0; i < nb; i++) plan.push({solution, suite: i > 0, items: L.slice(i * par, (i + 1) * par)});
+  }
+  return plan.length ? plan : [{solution: '', suite: false, items: []}];
+}
 const nomProduit = k => { const P = PAGES.find(x => x.produit === k); return P ? P.s.data.nom || sansNumero(P.nom) : k; };
 // La zone du contenu, sous le titre et au-dessus du bas de page, alignée sur les autres pages de la nouvelle charte
 // (titre en haut à gauche, texte vertical sur le bord gauche, numéro de page dans le carré citron en bas à droite).
@@ -627,16 +643,18 @@ function compactBundle(items) {
         + `<div class="T4 ol mp-droite" style="font-size:34px">${it.qte}</div></div>`).join('');
   }).join('');
 }
-// La page se redessine seulement quand son contenu change. Le matériel se répartit à parts égales entre les pages.
+// La page se redessine seulement quand son contenu change. Chaque page montre une solution, dans une étiquette citron sous le titre ;
+// le nom de la page dans la liste des pages la reprend (« Matériel proposé › Cybersécurité »).
 function rendreBundle(P, N) {
-  const tous = elementsBundle(), nb = pagesBundle(tous.length), par = Math.ceil(tous.length / nb);
-  const items = tous.slice(P.bundle * par, (P.bundle + 1) * par);
+  const pg = planBundle()[P.bundle] || {solution: '', suite: false, items: []}, items = pg.items;
+  P.nom = 'Matériel proposé' + (pg.solution ? ' › ' + pg.solution : '') + (pg.suite ? ' (suite)' : '');
   const no = N.no.bundle ? `<span class="no t">${pad(N.no.bundle)}</span>` : '';
-  const sig = JSON.stringify([no, items]);
+  const sig = JSON.stringify([no, pg]);
   if (P.sig === sig) return;
   P.sig = sig;
-  let h = `<div class="tete">${no}<span class="T3 t">Matériel <span class="ol">proposé</span>${P.bundle ? ' <span class="ol">(suite)</span>' : ''}</span></div>`
-    + (P.bundle ? '' : `<div class="ab chapo t" style="left:96px;top:146px;width:700px">Le matériel prévu pour votre installation, avec les quantités.</div>`);
+  const chapo = pg.suite ? '' : 'Le matériel prévu pour votre installation, avec les quantités.';
+  let h = `<div class="tete">${no}<span class="T3 t">Matériel <span class="ol">proposé</span>${pg.suite ? ' <span class="ol">(suite)</span>' : ''}</span></div>`
+    + (pg.solution || chapo ? `<div class="ab chapo t" style="left:96px;top:146px;width:${BW}px">${pg.solution ? `<span class="mp-solution">${esc(pg.solution)}</span>` : ''}${chapo}</div>` : '');
   if (!items.length) h += `<div class="ab ecran-seul mp-vide" style="left:${BX}px;top:${BY}px;width:${BW}px;height:${BB - BY}px"><div><b>Aucun matériel choisi pour l’instant.</b><br>Cochez les produits dans le panneau de gauche, bloc 5 « Le matériel proposé ». La page s’adapte au nombre de produits. Ce cadre ne sort pas dans le PDF.</div></div>`;
   else if (items.length <= 3) h += cartesBundle(items);
   else if (items.length <= 6) h += listeBundle(items);

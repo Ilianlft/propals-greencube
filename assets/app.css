@@ -463,3 +463,5 @@ html.export-pdf .slide .rc-per,html.export-pdf .slide .per-choix{display:none}
 .slide .per-choix button{padding:4px 10px;font-size:13px}
 /* Récapitulatif sans prix par ligne (03/12/2026) : « / mois · / an » à côté du sous-total de la location, des abonnements et de la maintenance. */
 .slide table.recap-tb tr.rc-st .per-choix{margin-left:12px;vertical-align:middle;position:relative;top:-1px}
+/* Matériel proposé, une page par solution (04/12/2026) : le nom de la solution dans une étiquette citron, devant le chapô. */
+.slide .mp-solution{display:inline-block;margin-right:16px;padding:5px 12px 4px;background:var(--cit);color:var(--vp);font-family:"Sofia Sans Condensed ExtraBold";font-size:16px;line-height:1.1;letter-spacing:.12em;text-transform:uppercase;vertical-align:2px}
