@@ -2184,48 +2184,100 @@ function exporter(p) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
-/* ---------- bibliothèque ---------- */
+/* ---------- bibliothèque, en « La table » (15/12/2026) ----------
+   Ilian a choisi la maquette « La table » (« La table, c'est très bien. »), puis « Oui, au site local » pour l'appliquer. Le menu du haut
+   a trois rubriques, Accueil, Mes propals et Les modèles, où l'on retrouve toutes les parties d'avant. Les propals et les modèles sont des
+   cartes posées sur la table, avec leur première page en petit. Les boutons et leurs actions sont les mêmes qu'avant ; « Commencer avec
+   ce modèle » est nouveau. Les pages des propals ne changent pas : « tu ne modifies jamais les propals, tu modifies que le site ». */
+const RUBRIQUES = ['accueil', 'mes', 'modeles'];
+let RUBRIQUE = 'accueil', CHERCHE = '';
+const attrsSlide = s => Object.entries(s.data || {}).map(([k, v]) => ` data-${k.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}="${esc(v)}"`).join('');
+// La première page d'une source, en petit : une copie comme dans les miniatures, où rien n'est cliquable (inert).
+function vignette(src) {
+  if (!src || !src.slides || !src.slides[0]) return '';
+  const s = src.slides[0];
+  return `<span class="vignette" data-src="${esc(src.cle)}" inert><section class="${esc(s.classes)}"${attrsSlide(s)}>${s.html.replace(/<img\b/g, '<img loading="lazy" decoding="async"')}</section></span>`;
+}
+// La page qui représente une propal : celle de sa première solution, sinon la couverture de la propal courte.
+const sourceDe = sols => (sols || []).map(c => MODULES.find(m => m.court === c)).find(Boolean) || GEN;
+const aChercher = (...t) => esc(t.flat().filter(Boolean).join(' ').toLowerCase());
+const ICONE = {   // pictos Lucide (licence ISC) : plus, folder-open, search
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>',
+  dossier: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>',
+  loupe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+};
+// Une propal en carte : sa première page (un clic l'ouvre), le client, le projet et les solutions, la date, puis les mêmes boutons qu'avant.
+function carteProp(x, attrOuvrir, actions, o) {
+  return `<article class="carte-p" data-cherche="${aChercher(x.client, x.projet, x.solutions, o.qui)}"><div class="carte-plan">
+    <div class="carte-vue">${vignette(sourceDe(x.solutions))}<button type="button" class="carte-clic" tabindex="-1" aria-hidden="true" ${attrOuvrir}></button></div>
+    ${o.qui ? `<p class="carte-qui">${esc(o.qui)}</p>` : ''}<h3>${esc(x.client || 'Sans nom de client')}</h3>
+    <p class="carte-sous">${esc([x.projet, (x.solutions || []).join(', ') || 'aucune solution'].filter(Boolean).join(' · '))}</p>
+    <p class="carte-quand">${o.quand}</p>
+    <div class="carte-actions"><button type="button" class="btn-lien fort" ${attrOuvrir}>Ouvrir</button>${actions}</div></div></article>`;
+}
+function filtrerBiblio() {
+  const q = CHERCHE.trim().toLowerCase();
+  $$('#vue-bibliotheque .carte-p').forEach(c => { c.hidden = !!q && !(c.dataset.cherche || '').includes(q); });
+}
 function rendreBibliotheque() {
+  const r = RUBRIQUE;
   const idx = STOCK.lire(K_INDEX) || [], bundles = lireBundles();
   const resumeBundle = b => {
     const L = [...Object.entries(b.items).map(([k, q]) => `${nomProduit(k)} × ${q}`), ...b.autres.map(a => `${a.nom} × ${a.qte}`)];
     return L.slice(0, 6).join(', ') + (L.length > 6 ? ` et ${L.length - 6} autre${L.length > 7 ? 's' : ''}` : '');
   };
   const quand = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'}); };
-  const premiereImage = src => { const m = src.slides[0].html.match(/src="([^"]+)"/); return m ? m[1] : ''; };
   const parDossier = {};
   (D.documents || []).forEach(d => { (parDossier[d.dossier] = parDossier[d.dossier] || []).push(d); });
   const groupes = {};
   ANC.fiches.forEach(f => { (groupes[f.groupe] = groupes[f.groupe] || []).push(f); });
-  $('#vue-bibliotheque').innerHTML = `<div class="biblio">
-    <div class="biblio-tete"><h1>Bibliothèque</h1>
-      <p>Vos propals, les modèles de chaque solution, les PDF déjà produits et les anciennes propals. ${CPT() && CPT().enLigne ? 'Tout reste sur cet ordinateur, sauf les propals que vous mettez dans « Ma bibliothèque » : elles sont gardées en ligne, sur votre profil.' : 'Tout reste sur cet ordinateur : rien n’est envoyé en ligne.'}</p>
-      <div class="actions"><button type="button" class="btn btn-noir" data-action="nouvelle">Nouvelle propal</button><button type="button" class="btn" data-action="ouvrir-fichier">Ouvrir un fichier</button></div></div>
-    ${sectionMaBiblio()}
-    <section class="rubrique"><div class="rubrique-tete"><h2>Vos propals</h2><p>Gardées dans ce navigateur. Enregistrez le fichier pour les garder ailleurs.</p></div>
-      ${idx.length ? `<table class="liste"><thead><tr><th>Client</th><th>Projet</th><th>Solutions</th><th>Modifiée le</th><th></th></tr></thead><tbody>${idx.map(x => `<tr>
-        <td><b>${esc(x.client || 'Sans nom de client')}</b></td><td>${esc(x.projet || '')}</td><td class="discret">${esc((x.solutions || []).join(', ') || 'aucune')}</td><td class="discret">${esc(quand(x.modifie))}</td>
-        <td class="actions"><button type="button" class="btn-lien" data-ouvrir="${esc(x.id)}">Ouvrir</button>${connecte() ? `<button type="button" class="btn-lien" data-biblio-ajouter="${esc(x.id)}">Mettre dans ma bibliothèque</button>` : ''}<button type="button" class="btn-lien" data-dupliquer="${esc(x.id)}">Dupliquer</button><button type="button" class="btn-lien" data-exporter="${esc(x.id)}">Enregistrer le fichier</button><button type="button" class="btn-lien" data-supprimer="${esc(x.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>`
+  const ouLigne = CPT() && CPT().enLigne ? 'Tout reste sur cet ordinateur, sauf les propals que vous mettez dans « Ma bibliothèque » : elles sont gardées en ligne, sur votre profil.' : 'Tout reste sur cet ordinateur : rien n’est envoyé en ligne.';
+  const tete = {
+    accueil: `<div class="biblio-tete centre"><h1>Toutes les propals,<em>sur une seule table.</em></h1><p>Ouvrez la vôtre, reprenez celle d’un collègue ou partez d’un modèle.</p></div>`,
+    mes: `<div class="biblio-tete"><h1>Mes propals</h1><p>Les vôtres, celles que vos collègues partagent avec vous, et vos bundles de matériel. ${ouLigne}</p></div>`,
+    modeles: `<div class="biblio-tete"><h1>Les modèles</h1><p>Partez d’un modèle : ses pages arrivent dans une nouvelle propal, déjà mises en page. Vous pourrez cocher d’autres solutions ensuite. Plus bas, les PDF déjà produits et les anciennes propals.</p></div>`,
+  }[r];
+  const vos = `<section class="rubrique" id="vos-propals"><div class="rubrique-tete"><h2>Vos propals</h2><p>Gardées dans ce navigateur. Enregistrez le fichier pour les garder ailleurs.</p></div>
+      ${idx.length ? `<div class="cartes">${idx.map(x => carteProp(x, `data-ouvrir="${esc(x.id)}"`,
+        (connecte() ? `<button type="button" class="btn-lien" data-biblio-ajouter="${esc(x.id)}">Mettre dans ma bibliothèque</button>` : '')
+        + `<button type="button" class="btn-lien" data-dupliquer="${esc(x.id)}">Dupliquer</button><button type="button" class="btn-lien" data-exporter="${esc(x.id)}">Enregistrer le fichier</button><button type="button" class="btn-lien" data-supprimer="${esc(x.id)}">Supprimer</button>`,
+        {quand: 'Modifiée le ' + esc(quand(x.modifie))})).join('')}</div>`
         : '<p class="vide">Aucune propal pour l’instant. Commencez par « Nouvelle propal ».</p>'}
-    </section>
-    <section class="rubrique"><div class="rubrique-tete"><h2>Vos bundles</h2><p>Le matériel enregistré pour le reprendre dans une autre propal, bloc 5 « Le matériel proposé ». Gardés dans ce navigateur.</p></div>
+    </section>`;
+  const commencer = s => s.type === 'module' ? `data-modele="${esc(s.cle)}"` : s.type === 'commun' ? 'data-action="nouvelle"' : '';
+  const modeles = `<section class="rubrique" id="les-modeles"><div class="rubrique-tete"><h2>Les modèles</h2><p>Les pages que le site assemble, avec leur PDF de relecture</p></div>
+      <div class="cartes">${D.sources.map(s => `<article class="carte-p carte-modele" data-cherche="${aChercher(s.titre, s.court)}"><div class="carte-plan">
+        <div class="carte-vue">${vignette(s)}${commencer(s) ? `<button type="button" class="carte-clic" tabindex="-1" aria-hidden="true" ${commencer(s)}></button>` : ''}</div>
+        <h3>${esc(s.titre)}</h3>
+        <p class="carte-sous">${s.type === 'fiches' ? `${s.slides.length - 1} fiches : une page par produit, à cocher dans la propal` : `${s.slides.length} pages${s.parties ? ', ' + s.parties.length + ' parties : ' + esc(s.parties.map(p => p.titre).join(', ').toLowerCase()) : ' : Green Cube et le client, sa situation, la solution, l’offre et le comparatif'}`}</p>
+        <div class="carte-actions">${s.type === 'module' ? `<button type="button" class="btn-lien fort" ${commencer(s)}>Commencer avec ce modèle</button>` : s.type === 'commun' ? `<button type="button" class="btn-lien fort" data-action="nouvelle">Commencer une propal</button>` : ''}${s.pdf ? `<a href="${esc(s.pdf)}" target="_blank" rel="noopener">Voir le PDF de relecture</a>` : ''}</div></div></article>`).join('')}</div>
+    </section>`;
+  const dock = `<div class="dock">
+      <button type="button" class="btn btn-cit" data-action="nouvelle">${ICONE.plus}Nouvelle propal</button>
+      <button type="button" class="btn" data-action="ouvrir-fichier">${ICONE.dossier}Ouvrir un fichier</button>
+      <label class="dock-cherche">${ICONE.loupe}<input type="search" id="biblio-cherche" placeholder="${r === 'modeles' ? 'Chercher un modèle' : 'Chercher une propal ou un client'}" aria-label="${r === 'modeles' ? 'Chercher un modèle' : 'Chercher une propal ou un client'}" value="${esc(CHERCHE)}"></label>
+    </div>`;
+  const parties = {
+    accueil: [sectionMaBiblio(), vos, modeles],
+    mes: [sectionMaBiblio(), vos, `<section class="rubrique"><div class="rubrique-tete"><h2>Vos bundles</h2><p>Le matériel enregistré pour le reprendre dans une autre propal, bloc 5 « Le matériel proposé ». Gardés dans ce navigateur.</p></div>
       ${bundles.length ? `<table class="liste"><thead><tr><th>Bundle</th><th>Matériel</th><th>Modifié le</th><th></th></tr></thead><tbody>${bundles.map(b => `<tr>
         <td><b>${esc(b.nom)}</b></td><td class="discret">${esc(resumeBundle(b))}</td><td class="discret">${esc(quand(b.modifie))}</td>
         <td class="actions"><button type="button" class="btn-lien" data-bundle-exporter="${esc(b.id)}">Enregistrer le fichier</button><button type="button" class="btn-lien" data-bundle-supprimer="${esc(b.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>`
         : '<p class="vide">Aucun bundle pour l’instant. Dans une propal, choisissez le matériel (bloc 5), puis « Enregistrer comme bundle ». Un fichier de bundle reçu d’un collègue s’ouvre avec « Ouvrir un fichier ».</p>'}
-    </section>
-    <section class="rubrique"><div class="rubrique-tete"><h2>Les modèles</h2><p>Les pages que le site assemble, avec leur PDF de relecture</p></div>
-      <div class="modeles">${D.sources.map(s => `<article class="modele"><img src="${esc(premiereImage(s))}" alt="" loading="lazy"><h3>${esc(s.titre)}</h3>
-        <p>${s.type === 'fiches' ? `${s.slides.length - 1} fiches : une page par produit, à cocher dans la propal` : `${s.slides.length} pages${s.parties ? ', ' + s.parties.length + ' parties : ' + esc(s.parties.map(p => p.titre).join(', ').toLowerCase()) : ' : Green Cube et le client, sa situation, la solution, l’offre et le comparatif'}`}</p>
-        ${s.pdf ? `<a href="${esc(s.pdf)}" target="_blank" rel="noopener">Voir le PDF de relecture</a>` : ''}</article>`).join('')}</div>
-    </section>
-    <section class="rubrique"><div class="rubrique-tete"><h2>Les PDF déjà produits</h2><p>Dossiers export de chaque partie</p></div>
+    </section>`],
+    modeles: [modeles, `<section class="rubrique"><div class="rubrique-tete"><h2>Les PDF déjà produits</h2><p>Dossiers export de chaque partie</p></div>
       <table class="liste"><thead><tr><th>Dossier</th><th>Fichier</th></tr></thead><tbody>${Object.entries(parDossier).map(([d, fs]) => fs.map((f, i) => `<tr><td class="discret">${i ? '' : esc(d)}</td><td><a href="${esc(f.lien)}" target="_blank" rel="noopener">${esc(f.nom)}</a></td></tr>`).join('')).join('')}</tbody></table>
     </section>
     <section class="rubrique"><div class="rubrique-tete"><h2>Anciennes propals</h2><span class="confidentiel">Interne, à ne pas publier</span><input class="filtre droite" id="filtre-anciennes" type="search" placeholder="Filtrer : client, marque, solution" aria-label="Filtrer les anciennes propals"></div>
       <p class="aide">Relevé du 29/10/2026. Les fichiers restent sur SharePoint (${esc(ANC.source)}), en lecture seule. Ils servent de source pour écrire, pas de modèle à recopier.</p>
       ${ANC.fiches.length ? `<table class="liste" id="anciennes"><thead><tr><th>Fichier</th><th>Marque</th><th>Client</th><th>Ce qui est vendu</th><th>Prix</th></tr></thead><tbody>${Object.entries(groupes).map(([g, fs]) => `<tr class="groupe"><td colspan="5"><b>${esc(g)}</b></td></tr>` + fs.map(f => `<tr><td><b>${esc(f.Fichier)}</b>${f.Slides && f.Slides !== '–' ? `<br><span class="discret">${esc(f.Slides)} slides</span>` : ''}</td><td>${esc(f.Marque)}</td><td>${esc(f.Client || '–')}</td><td>${esc(f['Ce qui est vendu'])}</td><td class="discret">${esc(f.Prix)}</td></tr>`).join('')).join('')}</tbody></table>` : '<p class="vide">La note d’analyse des anciennes propals est introuvable.</p>'}
-    </section></div>`;
+    </section>`],
+  }[r];
+  $('#vue-bibliotheque').innerHTML = `<div class="biblio" data-rubrique="${r}">
+    ${tete}
+    ${parties.join('\n')}
+  </div>${dock}`;
+  filtrerBiblio();
   remplirMaBiblio();
 }
 
@@ -2251,17 +2303,17 @@ async function remplirMaBiblio() {
   // Les propals que des collègues partagent avec moi, et leurs noms (15/12/2026). Sans le SQL des partages : rien, comme avant.
   try { [P, C] = await Promise.all([CPT().biblio.partagees(), CPT().biblio.collegues()]); } catch (e) { P = []; C = {}; }
   const moi = CPT().uid();
-  const par = x => x.modifie_par && x.modifie_par !== moi && C[x.modifie_par] ? `<br><span class="par">par ${esc(C[x.modifie_par].nom)}</span>` : '';
+  const par = x => x.modifie_par && x.modifie_par !== moi && C[x.modifie_par] ? ` <span class="par">par ${esc(C[x.modifie_par].nom)}</span>` : '';
   const quand = x => esc(quandFr(x.modifie || x.enregistre));
-  zone.innerHTML = (L.length ? `<table class="liste"><thead><tr><th>Client</th><th>Projet</th><th>Solutions</th><th>Modifiée le</th><th></th></tr></thead><tbody>${L.map(x => `<tr>
-      <td><b>${esc(x.client || 'Sans nom de client')}</b></td><td>${esc(x.projet || '')}</td><td class="discret">${esc((x.solutions || []).join(', ') || 'aucune')}</td><td class="discret">${quand(x)}${par(x)}</td>
-      <td class="actions"><button type="button" class="btn-lien" data-biblio-ouvrir="${esc(x.id)}">Ouvrir</button><button type="button" class="btn-lien" data-biblio-supprimer="${esc(x.id)}">Retirer</button></td></tr>`).join('')}</tbody></table>`
+  // En cartes depuis le 15/12/2026 (« La table ») : mêmes boutons qu'avant.
+  zone.innerHTML = (L.length ? `<div class="cartes">${L.map(x => carteProp(x, `data-biblio-ouvrir="${esc(x.id)}"`,
+      `<button type="button" class="btn-lien" data-biblio-supprimer="${esc(x.id)}">Retirer</button>`, {quand: 'Modifiée le ' + quand(x) + par(x)})).join('')}</div>`
     : '<p class="vide">Aucune propal enregistrée pour l’instant. Ouvrez une propal, puis « Enregistrer dans ma bibliothèque » en haut.</p>')
     + (P.length ? `<div class="biblio-partagees"><h3>Les propals de vos collègues</h3>
       <p>Partagées avec vous : vous pouvez les ouvrir et les modifier, en direct avec eux. Elles restent dans leur bibliothèque.</p>
-      <table class="liste"><thead><tr><th>Collègue</th><th>Client</th><th>Projet</th><th>Solutions</th><th>Modifiée le</th><th></th></tr></thead><tbody>${P.map(x => `<tr>
-      <td><b>${esc((C[x.proprietaire] && C[x.proprietaire].nom) || 'Un collègue')}</b></td><td>${esc(x.client || 'Sans nom de client')}</td><td>${esc(x.projet || '')}</td><td class="discret">${esc((x.solutions || []).join(', ') || 'aucune')}</td><td class="discret">${quand(x)}${par(x)}</td>
-      <td class="actions"><button type="button" class="btn-lien" data-partagee-ouvrir="${esc(x.id)}" data-proprietaire="${esc(x.proprietaire)}">Ouvrir</button></td></tr>`).join('')}</tbody></table></div>` : '');
+      <div class="cartes">${P.map(x => carteProp(x, `data-partagee-ouvrir="${esc(x.id)}" data-proprietaire="${esc(x.proprietaire)}"`, '',
+        {qui: 'de ' + ((C[x.proprietaire] && C[x.proprietaire].nom) || 'un collègue'), quand: 'Modifiée le ' + quand(x) + par(x)})).join('')}</div></div>` : '');
+  filtrerBiblio();
 }
 // Sans propal donnée : la propal ouverte. Le résumé (solutions) vient de la liste de ce navigateur.
 async function enregistrerBiblio(p) {
@@ -2508,11 +2560,16 @@ function majBandeau() {
 }
 
 /* ---------- vues et messages ---------- */
-function montrer(v) {
+function montrer(v, rub) {
   if (v === 'propal' && !S) { ouvrir(nouvelle()); return; }
+  if (v === 'bibliotheque') {                     // Accueil, Mes propals ou Les modèles (15/12/2026) ; sans précision : l'accueil
+    if (rub !== RUBRIQUE) CHERCHE = '';
+    RUBRIQUE = RUBRIQUES.includes(rub) ? rub : 'accueil';
+  }
+  document.body.dataset.vue = v;
   $$('.vue').forEach(x => x.classList.toggle('active', x.id === 'vue-' + v));
-  $$('.onglets [data-vue]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.vue === v)));
-  if (v === 'bibliotheque') rendreBibliotheque();
+  $$('.onglets [data-vue]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.vue === v && (v !== 'bibliotheque' || b.dataset.rubrique === RUBRIQUE))));
+  if (v === 'bibliotheque') { rendreBibliotheque(); window.scrollTo(0, 0); }
   else echelle();
 }
 let minuteurMsg = null;
@@ -2540,13 +2597,21 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-u]');
   if (!t) return;
   const a = t.dataset;
-  if (a.vue) montrer(a.vue);
+  if (a.vue) montrer(a.vue, a.rubrique);
   else if (a.rcLigne) ouvrirMenuType(t);
   else if (a.rcChoix) choisirType(a.rcChoix);
   else if (a.offrePer) choisirPeriodeOffre(a.offrePer, a.per === 'an');
   else if (a.action === 'pdf') telechargerPDF();
   else if (a.action === 'fichier') { if (S) exporter(S); else message('Ouvrez ou créez d’abord une propal.', true); }
   else if (a.action === 'nouvelle') ouvrir(nouvelle());
+  else if (a.modele) {                            // « Commencer avec ce modèle » (15/12/2026) : une nouvelle propal, la solution déjà cochée
+    const m = MODULES.find(x => x.cle === a.modele);
+    if (!m) return;
+    const n = nouvelle();
+    n.modules[m.cle].on = true;
+    ouvrir(n); sauver();
+    message(`Nouvelle propal avec le modèle « ${m.titre} » : ses pages sont ajoutées.`, false, 4000);
+  }
   else if (a.action === 'accueil') montrer('bibliotheque');                 // le logo en haut à gauche : la page d'accueil (04/12/2026)
   else if (a.action === 'biblio-enregistrer') enregistrerBiblio();
   else if (a.biblioOuvrir) ouvrirBiblio(a.biblioOuvrir);
@@ -2716,6 +2781,7 @@ document.addEventListener('input', e => {
     changer();
     return;
   }
+  if (t.id === 'biblio-cherche') { CHERCHE = t.value; filtrerBiblio(); return; }
   if (t.id === 'filtre-anciennes') {
     const q = t.value.trim().toLowerCase();
     $$('#anciennes tbody tr').forEach(tr => { tr.hidden = !!q && (tr.classList.contains('groupe') || !tr.textContent.toLowerCase().includes(q)); });

@@ -1,0 +1,224 @@
+/* « La table » (15/12/2026) : l'interface du site en sombre, citron et quadrillage, comme la maquette choisie par Ilian
+   (« La table, c'est très bien. », puis « Oui, au site local »).
+   Pour l'écran de la propal et les fiches produits, Ilian : « l'apparence reste la même. Simplement, tu peux mettre la nouvelle DA,
+   mais je ne veux pas de trucs pliés. Juste, tu réadaptes légèrement, mais l'accessibilité et la navigabilité doivent être la même. »
+   Puis : « tu ne modifies jamais les propals, tu modifies que le site ».
+   Cette feuille ne touche donc jamais une .slide : seulement la barre du haut, le panneau de gauche, le fond et les bandeaux des pages,
+   les miniatures et la bibliothèque. Les couleurs du panneau et de la bibliothèque sont redéfinies sur ces deux blocs seulement : ils ne
+   contiennent aucune page de propal. Retirer la ligne de index.html suffit pour revenir à l'aspect d'avant. */
+:root{
+  --t-fond:#010506; --t-surf:#0b1111; --t-surf2:#151d1c; --t-fil:#263030;
+  --t-txt:#f1f1ea; --t-txt2:#c9cdc2; --t-txt3:#9aa093;      /* 9aa093 sur 0b1111 : contraste 7:1 */
+  --t-grille:rgba(241,241,234,.05);
+  --t-quadrillage:linear-gradient(var(--t-grille) 1px,transparent 1px),linear-gradient(90deg,var(--t-grille) 1px,transparent 1px);
+}
+body{background:var(--t-fond)}
+.barre :focus-visible,#panneau :focus-visible,.minis :focus-visible,.page-tete :focus-visible,#vue-bibliotheque :focus-visible,.ajout :focus-visible{outline-color:var(--cit)}
+
+/* ---------- la barre du haut : des cases bordées, l'onglet actif souligné de citron ---------- */
+.barre{height:62px;gap:0;padding:0;border-bottom:1px solid var(--t-fil);color-scheme:dark}
+.barre-marque{align-self:stretch;padding:0 24px;border-right:1px solid var(--t-fil)}
+.onglets{align-self:stretch;gap:0}
+.onglets button{display:flex;align-items:center;padding:0 22px;border:0;border-right:1px solid var(--t-fil);font-family:"Montserrat",system-ui,sans-serif;font-weight:600;font-size:13.5px;letter-spacing:0;color:var(--t-txt3);white-space:nowrap;transition:background-color 150ms ease,color 150ms ease}
+.onglets button:hover{color:var(--t-txt);background:rgba(241,241,234,.04)}
+.onglets button[aria-selected="true"]{color:var(--t-txt);box-shadow:inset 0 -3px 0 var(--cit)}
+.barre-actions{align-self:stretch;gap:0}
+.etat{align-self:center;padding:0 18px;color:var(--t-txt3)}
+.barre .btn{align-self:stretch;display:flex;align-items:center;gap:8px;border:0;border-left:1px solid var(--t-fil);border-radius:0;padding:0 20px;font-size:13.5px;transition:background-color 150ms ease}
+.barre .btn:hover{background:rgba(241,241,234,.06)}
+.barre .btn-cit{border-left-color:var(--cit);padding:0 26px}
+.barre .btn-cit:hover{background:#c3d65a}
+.barre .btn[hidden]{display:none}
+.barre-marque,.onglets{flex:none}
+.barre-actions{min-width:0}
+.etat{min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.b-moyen,.b-court{display:none}
+/* Libellés raccourcis quand la barre manque de place (voir les écrans étroits) ; le libellé complet reste lu par les lecteurs d’écran. */
+.compte{align-self:stretch;margin-left:0;padding:0 14px;border-left:1px solid var(--t-fil)}
+.compte .btn{border-left:0;padding:0 8px}
+/* Dans la bibliothèque, les boutons de la propal ouverte laissent la place à « Nouvelle propal » (comme dans la maquette). */
+body[data-vue="bibliotheque"] .barre [data-action="fichier"],body[data-vue="bibliotheque"] .barre [data-action="pdf"],
+body[data-vue="bibliotheque"] .barre [data-action="biblio-enregistrer"],body[data-vue="bibliotheque"] #etat{display:none}
+body:not([data-vue="bibliotheque"]) .barre-nouvelle{display:none}
+
+/* ---------- le panneau de gauche : mêmes parties, mêmes champs, en sombre ---------- */
+#panneau{--pap:var(--t-surf);--noir:var(--t-txt);--encre:#dfe2d8;--gris:var(--t-txt3);--ligne:var(--t-fil);--blanc:var(--t-surf2);--oli:var(--cit);--alerte:#f08c73;
+  color:#dfe2d8;color-scheme:dark;scrollbar-color:#3a4644 transparent}
+#panneau input[type="checkbox"],#panneau input[type="radio"]{accent-color:var(--cit)}
+#panneau .btn-cit,#panneau .famille-nb{color:#010506!important}
+#panneau .champ-form input,#panneau .champ-form select,#panneau .qte{border-bottom-color:rgba(241,241,234,.38)}
+#panneau .champ-form input::placeholder{color:#6b746e}
+#panneau .ligne-page.retiree .aller{color:#7d867b}
+
+/* ---------- les pages : le fond quadrillé de la table, les bandeaux en clair ---------- */
+.planches{background-color:var(--t-fond);background-image:var(--t-quadrillage);background-size:40px 40px;background-attachment:local;scrollbar-color:#3a4644 transparent}
+.page-tete{color:var(--t-txt3)}
+.page-no,.page-nom{color:var(--t-txt)}
+.page-partie{color:var(--t-txt3)}
+.btn-page{border-color:rgba(241,241,234,.4);color:var(--t-txt)}
+.btn-page:hover:not(:disabled){border-color:var(--t-txt);background:rgba(241,241,234,.08)}
+.page-poignee{color:#6b746e}
+@media (hover:hover) and (pointer:fine){#planches .page-tete:hover .page-poignee{color:var(--t-txt)}}
+.page-garder{color:var(--t-txt2)}
+.page-garder input{accent-color:var(--cit)}
+.page-note{color:var(--t-txt3)}
+.page.retiree .page-nom::after{color:#f08c73}
+.vide-propal{color:var(--t-txt3)}
+.cadre-slide{box-shadow:0 0 0 1px rgba(241,241,234,.1),0 22px 40px -18px rgba(0,0,0,.85)}
+.ajout{background:var(--t-surf);border-left-color:var(--t-fil);color:var(--t-txt)}
+.ajout.actif{background:var(--t-surf2);border-left-color:var(--cit)}
+.ajout-choix b{color:var(--t-txt)}
+.ajout-fin,.ajout-champ span{color:var(--t-txt3)}
+.ajout-choix input{accent-color:var(--cit)}
+.ajout-champ input{border-bottom-color:rgba(241,241,234,.38);color:var(--t-txt)}
+.ajout-champ input:focus{border-bottom-color:var(--t-txt)}
+.comp-retirees{background:var(--t-surf);color:var(--t-txt)}
+.comp-retirees b{color:var(--t-txt)}
+.comp-retirees .cr-note,.comp-retirees i{color:var(--t-txt3)}
+.comp-retirees button{border-color:var(--t-txt);color:var(--t-txt)}
+.comp-retirees button:hover{color:#010506}
+#glisse-etiquette{background:var(--t-txt);color:#010506}
+#glisse-repere{background:var(--cit);box-shadow:0 0 0 4px rgba(180,201,70,.2)}
+.direct-bandeau{background:var(--t-surf);border-bottom-color:var(--t-fil);color:var(--t-txt)}
+.direct-pastille{border-color:var(--t-surf)}
+.toast{background:var(--t-txt);color:#010506;box-shadow:0 15px 35px rgba(0,0,0,.55)}
+.toast.erreur{background:#a3361f;color:#fff}
+body[data-vue="bibliotheque"] .toast{bottom:96px}
+
+/* ---------- les pages en miniature ---------- */
+.minis{background:var(--t-surf);border-left-color:var(--t-fil);scrollbar-color:#3a4644 transparent}
+.minis-tete{border-bottom-color:var(--t-fil)}
+.minis-titre{color:var(--t-txt)}
+.minis-titre span{color:var(--t-txt3)}
+.minis .btn-lien{color:var(--cit)}
+.mini-groupe{color:var(--t-txt3)}
+.mini-leg{color:var(--t-txt2)}
+.mini-no,.mini.en-cours .mini-nom{color:var(--t-txt)}
+.mini-cadre{box-shadow:0 0 0 1px rgba(241,241,234,.14),0 4px 10px -6px rgba(0,0,0,.7)}
+@media (hover:hover) and (pointer:fine){.mini:hover .mini-cadre{box-shadow:0 0 0 2px var(--t-txt),0 4px 10px -6px rgba(0,0,0,.7)}}
+.mini:focus-visible .mini-cadre{box-shadow:0 0 0 2px var(--t-surf),0 0 0 4px var(--cit)}
+.mini.en-cours .mini-cadre{box-shadow:0 0 0 3px var(--cit),0 4px 10px -6px rgba(0,0,0,.7)}
+.minis-liste.tri>.mini.en-glisse .mini-cadre{box-shadow:0 15px 35px rgba(0,0,0,.55),0 0 0 2px var(--t-txt)}
+
+/* ---------- la bibliothèque : la table ---------- */
+#vue-bibliotheque{--pap:var(--t-surf);--noir:var(--t-txt);--encre:#dfe2d8;--gris:var(--t-txt3);--ligne:var(--t-fil);--blanc:var(--t-surf);--oli:var(--cit);--alerte:#f08c73;
+  position:relative;color:#dfe2d8;color-scheme:dark;background-color:var(--t-fond);background-image:var(--t-quadrillage);background-size:40px 40px}
+/* Le sol de la table, en perspective au bas de l'écran : un décor, qui ne prend aucun clic. */
+#vue-bibliotheque.active::after{content:"";position:fixed;left:-30%;right:-30%;bottom:0;height:44vh;z-index:0;pointer-events:none;
+  background-image:linear-gradient(rgba(241,241,234,.09) 1px,transparent 1px),linear-gradient(90deg,rgba(241,241,234,.09) 1px,transparent 1px);background-size:80px 80px;
+  transform:perspective(700px) rotateX(58deg);transform-origin:50% 100%;-webkit-mask-image:linear-gradient(to top,#000 20%,transparent);mask-image:linear-gradient(to top,#000 20%,transparent)}
+.biblio{position:relative;z-index:1;max-width:1240px;padding:56px 32px 170px}
+#vue-bibliotheque .btn-cit{color:#010506!important}
+.biblio-tete{margin:0 0 40px}
+.biblio-tete h1{color:var(--t-txt)}
+.biblio-tete h1 em{display:block;font-style:normal;color:var(--cit)}
+.biblio-tete.centre{flex-direction:column;align-items:center;text-align:center;margin:8px 0 56px}
+.biblio-tete.centre h1{font-size:76px}
+.biblio-tete.centre p{max-width:60ch}
+#vue-bibliotheque .rubrique{margin:0 0 40px;padding:22px 26px 28px;border:1px dashed rgba(241,241,234,.16);border-radius:14px;background:rgba(11,17,17,.6)}
+#vue-bibliotheque .rubrique-tete{flex-wrap:wrap;border-top:0;padding-top:0;margin:0 0 20px}
+#vue-bibliotheque .rubrique-tete h2{color:var(--cit);font-size:30px}
+.confidentiel{background:var(--t-surf2);color:var(--cit);border:1px solid var(--t-fil)}
+#vue-bibliotheque .liste th{border-bottom-color:rgba(241,241,234,.5)}
+#vue-bibliotheque .filtre{border-bottom-color:rgba(241,241,234,.38)}
+#vue-bibliotheque a{color:var(--cit)}
+.biblio-partagees{margin-top:32px;padding-top:22px;border-top:1px dashed rgba(241,241,234,.16)}
+.biblio-partagees h3{color:var(--t-txt)}
+/* Les cartes : la première page posée à plat sur la table ; elle se redresse au survol ou quand on passe dessus au clavier. */
+.cartes{display:grid;grid-template-columns:repeat(auto-fill,240px);gap:30px 28px;perspective:1600px}
+.carte-p{min-width:0}
+.carte-p[hidden]{display:none}
+/* La page en petit est dans un simple bloc (elle hérite des mêmes réglages que dans l'éditeur) ; un bouton transparent posé dessus l'ouvre. */
+.carte-vue{position:relative;display:block;width:240px;height:135px;border-radius:2px;overflow:hidden;background:var(--t-txt);
+  transform:rotateX(16deg);transform-origin:50% 100%;box-shadow:0 0 0 1px rgba(241,241,234,.14),0 18px 26px -8px rgba(0,0,0,.75);
+  transition:transform 200ms cubic-bezier(.23,1,.32,1),box-shadow 200ms ease-out}
+.carte-clic{position:absolute;inset:0;z-index:1;width:100%;height:100%;padding:0;border:0;background:none;cursor:pointer}
+.carte-p:hover .carte-vue,.carte-p:focus-within .carte-vue{transform:translateY(-4px);box-shadow:0 0 0 2px var(--cit),0 22px 36px -10px rgba(0,0,0,.85)}
+/* La page en petit garde les couleurs d'origine des propals (celles de :root), pas celles de la bibliothèque sombre. */
+.vignette{position:absolute;inset:0;pointer-events:none;--pap:#f1f1ea;--noir:#010506;--encre:#1d2a28;--gris:#56625f;--ligne:#c4c7ba;--blanc:#fff;--oli:#798d1a;--alerte:#a3361f;color:#1d2a28;color-scheme:light}
+.vignette>.slide{position:absolute;left:0;top:0;margin:0;transform:scale(.1875);transform-origin:0 0}
+.vignette[data-src="cyber"]>.slide{font-size:16px;line-height:normal}
+.carte-qui{margin:14px 0 -10px;font-family:"Sofia Sans Condensed";font-weight:700;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--cit)}
+.carte-p h3{margin:14px 0 3px;font-family:"Sofia Sans Condensed Black";font-weight:400;font-size:21px;line-height:1.05;text-transform:uppercase;color:var(--t-txt);overflow-wrap:anywhere}
+.carte-sous,.carte-quand{margin:0;font-size:12.5px;line-height:1.4;color:var(--t-txt3)}
+.carte-quand .par{color:var(--t-txt3)}
+.carte-actions{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:9px}
+.carte-actions .btn-lien,.carte-actions a{font-size:12.5px;font-weight:600;color:var(--t-txt2);text-decoration:underline;text-underline-offset:3px}
+.carte-actions .btn-lien:hover,.carte-actions a:hover{color:var(--t-txt)}
+.carte-actions .fort{color:var(--cit)}
+.carte-actions .fort:hover{color:#c9dc68}
+/* ---------- L'accueil : les propals posées sur la table, penchées comme dans la maquette « La table » (demande d'Ilian du 15/12/2026). ---------- */
+/* Seulement l'accueil : « Mes propals » et « Les modèles » restent à plat. Une carte se redresse au survol, au toucher ou au clavier, pour lire ses boutons ; elle garde les mêmes boutons qu'avant.
+   Inclinaison réduite à 28° le même jour (« L'incline pas trop non plus »). C'est la couche intérieure .carte-plan qui bouge : la carte elle-même reste immobile, donc la zone qui capte la souris ne change pas pendant le mouvement et le survol ne saccade plus près des bords (« fais en sorte que la transition soit fluide »). */
+#vue-bibliotheque:has(.biblio[data-rubrique="accueil"]){background-image:none}
+#vue-bibliotheque.active:has(.biblio[data-rubrique="accueil"])::after{top:30vh;bottom:auto;height:62vh;left:-60%;right:-60%;background-size:90px 90px;
+  transform:perspective(1000px) rotateX(50deg);transform-origin:50% 0;-webkit-mask-image:linear-gradient(to bottom,transparent,#000 30%);mask-image:linear-gradient(to bottom,transparent,#000 30%)}
+#vue-bibliotheque .biblio[data-rubrique="accueil"] .rubrique{margin:0 0 64px;padding:0;border:0;border-radius:0;background:none}
+#vue-bibliotheque .biblio[data-rubrique="accueil"] .rubrique-tete{margin:0 0 6px;transform:perspective(800px) rotateX(26deg);transform-origin:50% 100%}
+#vue-bibliotheque .biblio[data-rubrique="accueil"] .rubrique-tete h2{font-size:40px}
+.biblio[data-rubrique="accueil"] .biblio-partagees{border-top:0}
+.biblio[data-rubrique="accueil"] .cartes{perspective:1000px;perspective-origin:50% 0;gap:30px 34px}
+.biblio[data-rubrique="accueil"] .carte-p{position:relative;transform-style:preserve-3d}
+.biblio[data-rubrique="accueil"] .carte-plan{transform:rotateX(28deg) translateY(0);transform-origin:50% 50%;transition:transform 450ms cubic-bezier(.22,1,.36,1)}
+.biblio[data-rubrique="accueil"] .carte-vue{transform:none;box-shadow:0 0 0 1px rgba(241,241,234,.15),0 30px 40px rgba(0,0,0,.6);transition:transform 450ms cubic-bezier(.22,1,.36,1),box-shadow 450ms cubic-bezier(.22,1,.36,1)}
+.biblio[data-rubrique="accueil"] .carte-p:hover,.biblio[data-rubrique="accueil"] .carte-p:focus-within{z-index:2}
+.biblio[data-rubrique="accueil"] .carte-p:hover .carte-plan,.biblio[data-rubrique="accueil"] .carte-p:focus-within .carte-plan{transform:rotateX(0deg) translateY(-6px)}
+.biblio[data-rubrique="accueil"] .carte-p:hover .carte-vue,.biblio[data-rubrique="accueil"] .carte-p:focus-within .carte-vue{box-shadow:0 0 0 2px var(--cit),0 22px 36px -10px rgba(0,0,0,.85)}
+@media (prefers-reduced-motion:reduce){.biblio[data-rubrique="accueil"] .carte-plan,.biblio[data-rubrique="accueil"] .carte-vue{transition:none}}
+/* Le dock, en bas : nouvelle propal, ouvrir un fichier, chercher. */
+.dock{position:fixed;left:50%;bottom:22px;z-index:20;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px;background:var(--t-txt);border-radius:999px;box-shadow:0 15px 35px rgba(0,0,0,.6)}
+.dock .btn{display:inline-flex;align-items:center;gap:8px;height:42px;border:0;border-radius:999px;padding:0 18px;font-size:14px;color:#010506;transition:background-color 150ms ease,transform 160ms ease-out}
+.dock .btn:hover{background:#e2e3d9}
+.dock .btn-cit:hover{background:#c3d65a}
+.dock .btn:active{transform:scale(.97)}
+.dock svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.dock-cherche{display:flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-radius:999px;background:#e2e3d9;color:#3f4a47;cursor:text}
+.dock-cherche input{width:250px;border:0;background:transparent;color:#010506;font-size:14px;color-scheme:light}
+.dock-cherche input:focus{outline:none}
+.dock-cherche:focus-within{box-shadow:0 0 0 2px #010506}
+
+/* ---------- écrans étroits : tablette et téléphone ---------- */
+@media (max-width:1500px){.etat{max-width:190px;overflow:hidden;text-overflow:ellipsis}}
+@media (max-width:1280px){.onglets button{padding:0 16px}.barre .btn{padding:0 16px}.barre-marque{padding:0 18px}}
+@media (max-width:1500px){
+  .barre [data-action="biblio-enregistrer"] .b-long{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .barre [data-action="biblio-enregistrer"] .b-moyen{display:inline}
+}
+@media (max-width:1200px){
+  .barre .btn .b-long{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .barre .btn .b-moyen{display:none!important}
+  .barre .btn .b-court{display:inline}
+}
+@media (max-width:1100px){.etat{display:none}}
+@media (max-width:1000px){.compte-nom{display:none}.onglets button{padding:0 12px}}
+@media (max-width:900px){
+  .barre{flex-wrap:wrap;height:auto;overflow:visible}
+  .barre-marque{height:54px;padding:0 16px}
+  .barre-logo{height:26px}
+  .barre-actions{height:54px;min-width:0;overflow-x:auto}
+  .onglets{order:3;width:100%;height:46px;overflow-x:auto;border-top:1px solid var(--t-fil)}
+  .onglets button{flex:1 0 auto;justify-content:center;padding:0 14px}
+  .barre .btn{padding:0 14px}
+  .compte-nom{display:none}
+  .biblio{padding:32px 16px 150px}
+  .biblio-tete.centre h1{font-size:48px}
+  #vue-bibliotheque .rubrique{padding:18px 16px 22px}
+  #vue-bibliotheque .biblio[data-rubrique="accueil"] .rubrique{padding:0}
+  #vue-bibliotheque .biblio[data-rubrique="accueil"] .rubrique-tete h2{font-size:30px}
+  .cartes{grid-template-columns:repeat(auto-fill,150px);gap:24px 16px}
+  .carte-vue{width:150px;height:84.375px}
+  .vignette>.slide{transform:scale(.1171875)}
+}
+@media (max-width:700px){
+  .dock{left:12px;right:12px;transform:none;justify-content:space-between}
+  .dock .btn{padding:0 12px}
+  .dock .btn:not(.btn-cit){font-size:0;gap:0}
+  .dock .btn:not(.btn-cit) svg{width:20px;height:20px}
+  .dock-cherche{flex:1;min-width:0}
+  .dock-cherche input{width:100%;min-width:0}
+  /* Sur téléphone, seule la page en petit reste penchée : le nom et les boutons, à plat, ne sortent pas de l'écran. */
+  .biblio[data-rubrique="accueil"] .carte-plan{transform:none}
+  .biblio[data-rubrique="accueil"] .carte-vue{transform:perspective(600px) rotateX(26deg);transform-origin:50% 100%}
+  .biblio[data-rubrique="accueil"] .carte-p:hover .carte-plan,.biblio[data-rubrique="accueil"] .carte-p:focus-within .carte-plan{transform:none}
+  .biblio[data-rubrique="accueil"] .carte-p:hover .carte-vue,.biblio[data-rubrique="accueil"] .carte-p:focus-within .carte-vue{transform:perspective(600px) rotateX(0deg)}
+}

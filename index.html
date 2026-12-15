@@ -6,12 +6,13 @@
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Propals Green Cube</title>
-<link rel="stylesheet" href="assets/propal-nouvelle-charte.css?v=202612150825">
-<link rel="stylesheet" href="assets/app.css?v=202612150825">
-<script>window.GC_VERSION = '202612150825';</script>
-<script src="assets/acces.js?v=202612150825"></script>
-<script src="data/slides.js?v=202612150825"></script>
-<script src="data/anciennes-propals.js?v=202612150825"></script>
+<link rel="stylesheet" href="assets/propal-nouvelle-charte.css?v=202612151015">
+<link rel="stylesheet" href="assets/app.css?v=202612151015">
+<link rel="stylesheet" href="assets/charte-table.css?v=202612151015">
+<script>window.GC_VERSION = '202612151015';</script>
+<script src="assets/acces.js?v=202612151015"></script>
+<script src="data/slides.js?v=202612151015"></script>
+<script src="data/anciennes-propals.js?v=202612151015"></script>
 </head>
 <body>
 <header class="barre">
@@ -19,15 +20,18 @@
     <img class="barre-logo" src="img/courte/img/logo-greencube.png" alt="Green Cube Technologies, retour à l’accueil">
     <span class="barre-titre">Propositions commerciales</span>
   </button>
-  <nav class="onglets" role="tablist" aria-label="Vues">
-    <button type="button" role="tab" data-vue="bibliotheque" aria-selected="false">Bibliothèque</button>
+  <nav class="onglets" role="tablist" aria-label="Rubriques">
+    <button type="button" role="tab" data-vue="bibliotheque" data-rubrique="accueil" aria-selected="false">Accueil</button>
+    <button type="button" role="tab" data-vue="bibliotheque" data-rubrique="mes" aria-selected="false">Mes propals</button>
+    <button type="button" role="tab" data-vue="bibliotheque" data-rubrique="modeles" aria-selected="false">Les modèles</button>
     <button type="button" role="tab" data-vue="propal" aria-selected="false">Propal en cours</button>
   </nav>
   <div class="barre-actions">
     <span class="etat" id="etat" aria-live="polite"></span>
-    <button type="button" class="btn" data-action="biblio-enregistrer" hidden>Enregistrer dans ma bibliothèque</button>
-    <button type="button" class="btn" data-action="fichier">Enregistrer le fichier</button>
-    <button type="button" class="btn btn-cit" data-action="pdf">Télécharger le PDF</button>
+    <button type="button" class="btn" data-action="biblio-enregistrer" hidden><span class="b-long">Enregistrer dans ma bibliothèque</span><span class="b-moyen" aria-hidden="true">Enregistrer en ligne</span><span class="b-court" aria-hidden="true">En ligne</span></button>
+    <button type="button" class="btn" data-action="fichier"><span class="b-long">Enregistrer le fichier</span><span class="b-court" aria-hidden="true">Fichier</span></button>
+    <button type="button" class="btn btn-cit" data-action="pdf"><span class="b-long">Télécharger le PDF</span><span class="b-court" aria-hidden="true">PDF</span></button>
+    <button type="button" class="btn btn-cit barre-nouvelle" data-action="nouvelle">Nouvelle propal</button>
     <div class="compte" id="compte"></div>
   </div>
 </header>
@@ -42,9 +46,9 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="choix-image" accept="image/png,image/jpeg,image/webp" hidden>
 <input type="file" id="choix-fichier" accept=".json,application/json" hidden>
-<script src="assets/pdf.js?v=202612150825"></script>
-<script src="assets/comptes.js?v=202612150825"></script>
-<script src="assets/direct.js?v=202612150825"></script>
-<script src="assets/app.js?v=202612150825"></script>
+<script src="assets/pdf.js?v=202612151015"></script>
+<script src="assets/comptes.js?v=202612151015"></script>
+<script src="assets/direct.js?v=202612151015"></script>
+<script src="assets/app.js?v=202612151015"></script>
 </body>
 </html>
