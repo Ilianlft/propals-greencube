@@ -119,21 +119,60 @@
     if (s && s.acces) appel('/auth/v1/logout?scope=local', {methode: 'POST', jeton: s.acces}).catch(() => {});
   }
 
-  // La bibliothèque du profil connecté. Les règles de la base n'y laissent passer que ses propres propals.
+  // La bibliothèque du profil connecté, et depuis le 15/12/2026 les propals que des collègues partagent avec lui
+  // (table « partages », outils/supabase-partages.sql) : il peut les lire et les modifier, pas les ajouter ni les retirer.
+  // Tant que ce SQL n'a pas été lancé dans Supabase, tout marche comme avant (colonne modifie_par et fonction absentes : on s'en passe).
   const humain = f => async (...a) => { try { return await f(...a); } catch (e) { throw new Error(francais(e)); } };
+  const moi = () => { const s = session(); if (!s || !s.uid) throw Refus('connexion'); return s.uid; };
+  const q = encodeURIComponent;
+  const CHAMPS = 'id,proprietaire,client,projet,solutions,modifie,enregistre';
+  let sansModifiePar = false;   // colonne absente (SQL pas encore lancé) : on ne la redemande plus jusqu'au prochain chargement
+  async function lister(filtre, ordre) {
+    if (!sansModifiePar) {
+      try { return (await rest(`propals?select=${CHAMPS},modifie_par&${filtre}&order=${ordre}`)) || []; }
+      catch (e) { if (e.statut !== 400) throw e; sansModifiePar = true; }
+    }
+    return (await rest(`propals?select=${CHAMPS}&${filtre}&order=${ordre}`)) || [];
+  }
+  const resumeDe = (propal, resume) => ({client: resume.client || null, projet: resume.projet || null, solutions: resume.solutions || [], modifie: propal.modifie || null});
+  let collegues = null;          // uid → profil (ou {nom: adresse}) des collègues liés par un partage, lu une fois par connexion
   const BIBLIO = {
-    liste: humain(async () => (await rest('propals?select=id,client,projet,solutions,modifie,enregistre&order=enregistre.desc')) || []),
-    lire: humain(async id => { const r = await rest('propals?select=contenu&id=eq.' + encodeURIComponent(id)); return r && r[0] ? r[0].contenu : null; }),
+    liste: humain(async () => lister('proprietaire=eq.' + q(moi()), 'enregistre.desc')),
+    // Les propals des collègues qui les partagent avec moi, les plus récemment modifiées d'abord.
+    partagees: humain(async () => {
+      try { return await lister('proprietaire=neq.' + q(moi()), 'modifie.desc.nullslast'); }
+      catch (e) { if (e.statut === 400 || e.statut === 404) return []; throw e; }
+    }),
+    collegues: humain(async () => {
+      if (collegues) return collegues;
+      let r = [];
+      try { r = (await rest('rpc/mes_collegues', {methode: 'POST', corps: {}})) || []; }
+      catch (e) { if (e.statut !== 404 && e.statut !== 400) throw e; }
+      collegues = {};
+      for (const x of r) collegues[x.uid] = PROFILS.find(p => p.email.toLowerCase() === String(x.email || '').toLowerCase()) || {id: '', nom: x.email || 'Un collègue'};
+      return collegues;
+    }),
+    lire: humain(async (id, proprietaire) => {
+      const r = await rest(`propals?select=contenu&id=eq.${q(id)}&proprietaire=eq.${q(proprietaire || moi())}`);
+      return r && r[0] ? r[0].contenu : null;
+    }),
+    // Ma propal, la première fois : on l'ajoute (ou on la remplace).
     enregistrer: humain(async (propal, resume) => {
       const quand = new Date().toISOString();
       await jeton();
       await rest('propals?on_conflict=proprietaire,id', {methode: 'POST', entetes: {Prefer: 'resolution=merge-duplicates,return=minimal'},
-        corps: {id: String(propal.id), proprietaire: session().uid, client: resume.client || null, projet: resume.projet || null,
-          solutions: resume.solutions || [], modifie: propal.modifie || null, enregistre: quand, contenu: propal}});
+        corps: Object.assign({id: String(propal.id), proprietaire: moi(), enregistre: quand, contenu: propal}, resumeDe(propal, resume))});
       return quand;
     }),
-    supprimer: humain(async id => { await rest('propals?id=eq.' + encodeURIComponent(id), {methode: 'DELETE', entetes: {Prefer: 'return=minimal'}}); }),
+    // Une propal déjà en ligne, à moi ou partagée avec moi : on la met à jour. Faux si elle n'y est plus (retirée, ou plus partagée).
+    maj: humain(async (proprietaire, propal, resume) => {
+      const r = await rest(`propals?proprietaire=eq.${q(proprietaire)}&id=eq.${q(propal.id)}&select=id`, {methode: 'PATCH',
+        entetes: {Prefer: 'return=representation'}, corps: Object.assign({contenu: propal}, resumeDe(propal, resume))});
+      return !!(r && r.length);
+    }),
+    supprimer: humain(async id => { await rest(`propals?id=eq.${q(id)}&proprietaire=eq.${q(moi())}`, {methode: 'DELETE', entetes: {Prefer: 'return=minimal'}}); }),
   };
+  window.addEventListener('compte-change', () => { collegues = null; });
 
   /* ---------- barre du haut : « Se connecter » ou le profil connecté ---------- */
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -262,6 +301,9 @@
   document.addEventListener('submit', e => { const f = e.target.closest('#connexion form'); if (f) { e.preventDefault(); soumettre(f); } });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { const m = document.querySelector('#compte .compte-menu'); if (m && !m.hidden) { menu(false); document.querySelector('#compte .compte-puce').focus(); } } });
 
-  window.COMPTES = {PROFILS, actuel, deconnecter, ouvrir: () => ouvrirFenetre('profils'), biblio: BIBLIO, prenom, enLigne: true};
+  // Pour le direct (assets/direct.js) : l'adresse du serveur, la clé publique, le jeton de la personne connectée.
+  const direct = {url: SUPA.url, cle: SUPA.cle, jeton};
+  const uid = () => { const s = session(); return s && s.acces ? s.uid : null; };
+  window.COMPTES = {PROFILS, actuel, deconnecter, ouvrir: () => ouvrirFenetre('profils'), biblio: BIBLIO, prenom, initiales, uid, direct, enLigne: true};
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', rendreBarre); else rendreBarre();
 })();

@@ -515,3 +515,33 @@ html.export-pdf .slide .rc-per,html.export-pdf .slide .per-choix{display:none}
 .cx-ok:disabled{opacity:.6;cursor:wait}
 @media (max-width:560px){.cx{padding:28px 20px 24px}.cx-profils{grid-template-columns:1fr}}
 #ma-biblio .btn-noir{margin-top:2px}
+
+/* ---------- à plusieurs en direct (15/12/2026) ----------
+   Chez un collègue : bandeau citron en haut des pages et cadre citron autour, pour qu'on voie tout de suite que ce n'est pas sa propal.
+   Les curseurs et les zones des autres sont dans un calque au-dessus des pages, qui ne prend aucun clic (assets/direct.js).
+   Couleurs des personnes : texte blanc lisible sur chacune (contraste 4,5:1 au moins). */
+#vue-propal.active{position:relative}
+.direct-bandeau{position:absolute;z-index:6;top:0;left:var(--gauche);right:var(--droite);display:flex;align-items:center;gap:16px;min-height:52px;padding:8px 20px;background:var(--pap);border-bottom:1px solid var(--ligne);font-size:13px;line-height:1.35;color:var(--encre)}
+.direct-bandeau[hidden]{display:none}
+#vue-propal.chez-collegue .direct-bandeau{background:var(--cit);border-bottom:0;color:var(--noir)}
+.direct-titre{font-family:"Sofia Sans Condensed Black";font-weight:400;font-size:22px;line-height:1;text-transform:uppercase;white-space:nowrap}
+.direct-texte{min-width:0}
+.direct-pastilles{margin-left:auto;display:flex;padding-left:6px}
+.direct-pastille{width:30px;height:30px;margin-left:-6px;border-radius:50%;display:grid;place-items:center;background:var(--c);color:#fff;font-weight:700;font-size:11.5px;letter-spacing:.02em;border:2px solid var(--pap)}
+#vue-propal.chez-collegue .direct-pastille{border-color:var(--cit)}
+#vue-propal.avec-bandeau .planches{padding-top:80px;scroll-padding-top:72px}
+#vue-propal.chez-collegue .planches{box-shadow:inset 0 0 0 4px var(--cit)}
+.direct-calque{position:fixed;inset:0;z-index:25;pointer-events:none;overflow:hidden}
+.direct-curseur{position:absolute;left:0;top:0;opacity:0;transition:opacity .15s ease-out;will-change:transform}
+.direct-curseur.vu{opacity:1}
+.direct-curseur svg{display:block;margin:-4px 0 0 -4px;fill:var(--c);stroke:#fff;stroke-width:1.6;stroke-linejoin:round;filter:drop-shadow(0 1px 2px rgba(1,5,6,.35))}
+.direct-nom{display:inline-block;padding:3px 8px;border-radius:999px;background:var(--c);color:#fff;font:600 12px/1.25 "Montserrat",system-ui,sans-serif;white-space:nowrap;box-shadow:0 1px 3px rgba(1,5,6,.25)}
+.direct-curseur .direct-nom{position:absolute;left:14px;top:16px}
+.direct-zone{position:absolute;border:2px solid var(--c);border-radius:4px;opacity:0;transition:opacity .15s ease-out}
+.direct-zone.vu{opacity:1}
+.direct-zone .direct-nom{position:absolute;left:-2px;bottom:100%;margin-bottom:2px;border-radius:4px 4px 4px 0;font-size:11px;padding:2px 6px}
+@media (prefers-reduced-motion: reduce){.direct-curseur,.direct-zone{transition:none}}
+.biblio-partagees{margin-top:28px}
+.biblio-partagees h3{margin:0 0 4px;font-family:"Sofia Sans Condensed ExtraBold";font-weight:400;font-size:20px;text-transform:uppercase;color:var(--noir)}
+.biblio-partagees>p{margin:0 0 10px;color:var(--gris);font-size:13px}
+.liste .par{color:var(--gris);font-size:12px}

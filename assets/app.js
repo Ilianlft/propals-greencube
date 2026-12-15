@@ -142,6 +142,9 @@ MODULES.forEach(m => {
   });
 });
 
+// À plusieurs en direct (15/12/2026, voir « à plusieurs en direct » plus bas) : la propal en ligne à laquelle S est liée,
+// la propal telle que les autres l'ont (ce qui en diffère part chez eux), et « en train d'appliquer un changement reçu ».
+let LIEN = null, BASE = null, DISTANT = false;
 let S = null;                      // la propal ouverte
 let AUTO = new Map(), AUTOCB = new Map(), CHIFFRES = {};
 let alerteStockage = false;
@@ -1943,6 +1946,7 @@ function planifierSauvegarde() {
   S.modifie = new Date().toISOString();
   clearTimeout(minuteur);
   minuteur = setTimeout(sauver, 500);
+  if (LIEN && !DISTANT) changementDirect();       // propal en ligne : le changement part chez les autres et s'enregistre en ligne
 }
 function sauver() {
   if (!S) return;
@@ -1973,6 +1977,7 @@ function signaler(avant, quoi) {
 }
 function ouvrir(p) {
   $$('.page.ajoutee').forEach(e => e.classList.remove('ajoutee'));
+  avantOuverture();
   S = normaliser(p);
   migrerLocation01();
   // Pages retirées par défaut (data-defaut="retiree" dans la source ; depuis le 02/12/2026, les pages Sécurité « Pour les communes ») :
@@ -1990,6 +1995,7 @@ function ouvrir(p) {
   $('#etat').textContent = '';
   const nb = anciensBesoins().length;
   if (nb) message(`Le site a changé : les besoins de « Votre situation » se cochent maintenant. ${nb > 1 ? `Les ${nb} besoins tapés` : 'Le besoin tapé'} avant sont dans « Avant le PDF », à recopier dans la bonne case.`, false, 10000);
+  apresOuverture();
 }
 
 /* ---------- saisie dans les slides ---------- */
@@ -2240,12 +2246,22 @@ function sectionMaBiblio() {
 async function remplirMaBiblio() {
   const zone = $('#ma-biblio .ma-biblio-liste');
   if (!zone || !connecte()) return;
-  let L;
+  let L, P = [], C = {};
   try { L = await CPT().biblio.liste(); } catch (e) { zone.innerHTML = `<p class="vide">${esc(e.message)}</p>`; return; }
-  zone.innerHTML = L.length ? `<table class="liste"><thead><tr><th>Client</th><th>Projet</th><th>Solutions</th><th>Enregistrée le</th><th></th></tr></thead><tbody>${L.map(x => `<tr>
-      <td><b>${esc(x.client || 'Sans nom de client')}</b></td><td>${esc(x.projet || '')}</td><td class="discret">${esc((x.solutions || []).join(', ') || 'aucune')}</td><td class="discret">${esc(quandFr(x.enregistre))}</td>
+  // Les propals que des collègues partagent avec moi, et leurs noms (15/12/2026). Sans le SQL des partages : rien, comme avant.
+  try { [P, C] = await Promise.all([CPT().biblio.partagees(), CPT().biblio.collegues()]); } catch (e) { P = []; C = {}; }
+  const moi = CPT().uid();
+  const par = x => x.modifie_par && x.modifie_par !== moi && C[x.modifie_par] ? `<br><span class="par">par ${esc(C[x.modifie_par].nom)}</span>` : '';
+  const quand = x => esc(quandFr(x.modifie || x.enregistre));
+  zone.innerHTML = (L.length ? `<table class="liste"><thead><tr><th>Client</th><th>Projet</th><th>Solutions</th><th>Modifiée le</th><th></th></tr></thead><tbody>${L.map(x => `<tr>
+      <td><b>${esc(x.client || 'Sans nom de client')}</b></td><td>${esc(x.projet || '')}</td><td class="discret">${esc((x.solutions || []).join(', ') || 'aucune')}</td><td class="discret">${quand(x)}${par(x)}</td>
       <td class="actions"><button type="button" class="btn-lien" data-biblio-ouvrir="${esc(x.id)}">Ouvrir</button><button type="button" class="btn-lien" data-biblio-supprimer="${esc(x.id)}">Retirer</button></td></tr>`).join('')}</tbody></table>`
-    : '<p class="vide">Aucune propal enregistrée pour l’instant. Ouvrez une propal, puis « Enregistrer dans ma bibliothèque » en haut.</p>';
+    : '<p class="vide">Aucune propal enregistrée pour l’instant. Ouvrez une propal, puis « Enregistrer dans ma bibliothèque » en haut.</p>')
+    + (P.length ? `<div class="biblio-partagees"><h3>Les propals de vos collègues</h3>
+      <p>Partagées avec vous : vous pouvez les ouvrir et les modifier, en direct avec eux. Elles restent dans leur bibliothèque.</p>
+      <table class="liste"><thead><tr><th>Collègue</th><th>Client</th><th>Projet</th><th>Solutions</th><th>Modifiée le</th><th></th></tr></thead><tbody>${P.map(x => `<tr>
+      <td><b>${esc((C[x.proprietaire] && C[x.proprietaire].nom) || 'Un collègue')}</b></td><td>${esc(x.client || 'Sans nom de client')}</td><td>${esc(x.projet || '')}</td><td class="discret">${esc((x.solutions || []).join(', ') || 'aucune')}</td><td class="discret">${quand(x)}${par(x)}</td>
+      <td class="actions"><button type="button" class="btn-lien" data-partagee-ouvrir="${esc(x.id)}" data-proprietaire="${esc(x.proprietaire)}">Ouvrir</button></td></tr>`).join('')}</tbody></table></div>` : '');
 }
 // Sans propal donnée : la propal ouverte. Le résumé (solutions) vient de la liste de ce navigateur.
 async function enregistrerBiblio(p) {
@@ -2254,7 +2270,10 @@ async function enregistrerBiblio(p) {
   const r = (STOCK.lire(K_INDEX) || []).find(x => x.id === p.id) || {};
   try {
     await CPT().biblio.enregistrer(p, {client: p.infos.client, projet: p.infos.projet, solutions: r.solutions || []});
-    message(`« ${p.infos.client || 'Sans nom de client'} » est enregistrée dans votre bibliothèque.`);
+    // Désormais en ligne : elle s'enregistre seule, et on peut y travailler à plusieurs (15/12/2026).
+    lierIci(p.id, CPT().uid());
+    if (S && p.id === S.id) apresOuverture();
+    message(`« ${p.infos.client || 'Sans nom de client'} » est enregistrée dans votre bibliothèque. Ses prochains changements s’y enregistreront seuls.`);
     if ($('#vue-bibliotheque').classList.contains('active')) rendreBibliotheque();
   } catch (e) { message(e.message, true); }
 }
@@ -2264,6 +2283,7 @@ async function ouvrirBiblio(id) {
     if (!p) { message('Cette propal n’est plus dans votre bibliothèque.', true); return; }
     const ici = STOCK.lire(kPropal(id));
     if (ici && ici.modifie > p.modifie && !confirm('Ce navigateur a une version plus récente de cette propal, pas encore enregistrée dans votre bibliothèque.\nOuvrir quand même la version de la bibliothèque ? Elle remplacera celle de ce navigateur.')) return;
+    lierIci(id, CPT().uid()); DEJA_LU = id;
     ouvrir(p); sauver();
     message('Propal récupérée de votre bibliothèque.');
   } catch (e) { message(e.message, true); }
@@ -2273,10 +2293,219 @@ async function supprimerBiblio(id) {
     const x = (await CPT().biblio.liste()).find(i => i.id === id);
     if (!confirm(`Retirer la propal « ${(x && x.client) || 'sans nom'} » de votre bibliothèque ?\nLa copie de ce navigateur (« Vos propals ») ne change pas.`)) return;
     await CPT().biblio.supprimer(id);
+    delierIci(id);
+    if (LIEN && LIEN.id === id) quitterDirect();
     rendreBibliotheque();
   } catch (e) { message(e.message, true); }
 }
-function majCompte() { const b = $('[data-action="biblio-enregistrer"]'); if (b) b.hidden = !connecte(); }
+// Une propal déjà en ligne s'y enregistre seule : le bouton disparaît (et chez un collègue, rien ne se copie chez soi).
+function majCompte() { const b = $('[data-action="biblio-enregistrer"]'); if (b) b.hidden = !connecte() || !!LIEN; }
+
+/* ---------- à plusieurs en direct (15/12/2026) ----------
+   Ilian : « j'aimerais faire en sorte que Grégory, le commercial, puisse voir les propositions commerciales de Jean-Paul et les
+   modifier si nécessaire. Mais il faut qu'il voit qu'il n'est pas dans sa proposition commerciale. Et je veux un système où, quand
+   il y a 2 personnes qui travaillent en même temps sur une proposition commerciale, on voit la souris bouger un peu comme sur Figma. »
+   Choix d'Ilian du 15/12/2026 : une liste de partages (dans Supabase, outils/supabase-partages.sql), enregistrement automatique,
+   seul le propriétaire retire sa propal.
+   - Une propal ouverte depuis une bibliothèque (la sienne ou celle d'un collègue), ou enregistrée dans la sienne, est « liée » à sa
+     ligne en ligne (clé gc-propals-v1:liens de ce navigateur : identifiant → propriétaire). Chaque changement s'y enregistre seul
+     2,5 s après, et part tout de suite chez ceux qui l'ont ouverte (curseurs, présence et canal dans assets/direct.js).
+   - Ce qui part : seulement ce qui a changé (chemin dans la propal → nouvelle valeur). Ce qui arrive s'applique tel quel : dans une
+     même zone, le dernier qui écrit l'emporte. Une image trop lourde pour le direct passe par l'enregistrement en ligne (« relire »).
+   - Chez un collègue, un bandeau citron le dit en haut des pages et un cadre citron entoure les pages. */
+const K_LIENS = 'gc-propals-v1:liens';
+const liens = () => STOCK.lire(K_LIENS) || {};
+function lierIci(id, proprietaire) { if (!id || !proprietaire) return; const l = liens(); l[id] = proprietaire; STOCK.ecrire(K_LIENS, l); }
+function delierIci(id) { const l = liens(); if (id in l) { delete l[id]; STOCK.ecrire(K_LIENS, l); } }
+const cloner = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
+const estObjet = v => !!v && typeof v === 'object' && !Array.isArray(v);
+// Ce qui a changé de a à b : {c: chemin, v: valeur} ou {c: chemin, x: 1} (retiré). Les listes changent d'un bloc.
+function differences(a, b, c = [], L = []) {
+  if (estObjet(a) && estObjet(b)) {
+    for (const k of Object.keys(a)) if (a[k] !== undefined && b[k] === undefined) L.push({c: [...c, k], x: 1});
+    for (const k of Object.keys(b)) if (b[k] !== undefined) differences(a[k], b[k], [...c, k], L);
+  } else if (a !== b && (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || JSON.stringify(a) !== JSON.stringify(b))) L.push({c, v: cloner(b)});
+  return L;
+}
+const INTERDITS_CHEMIN = new Set(['__proto__', 'prototype', 'constructor']);
+function appliquer(o, d) {
+  if (!d || !Array.isArray(d.c) || !d.c.length || d.c.some(k => typeof k !== 'string' || INTERDITS_CHEMIN.has(k))) return;
+  let x = o;
+  for (const k of d.c.slice(0, -1)) { if (!estObjet(x[k])) x[k] = {}; x = x[k]; }
+  const k = d.c[d.c.length - 1];
+  if (d.x) delete x[k]; else x[k] = cloner(d.v);
+}
+const resumeIci = () => ({client: S.infos.client, projet: S.infos.projet, solutions: [...MODULES.filter(m => etatModule(m).on).map(m => m.court), ...(S.bundle.on ? [BUNDLE.court] : [])]});
+const chezCollegue = (l = LIEN) => !!(l && CPT() && l.proprietaire !== CPT().uid());
+const de = nom => (/^[aeiouyhàâéèêëîïôûAEIOUYHÀÂÉÈÊËÎÏÔÛ]/.test(nom) ? 'd’' : 'de ') + nom;
+const heure = () => new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
+let DEJA_LU = null, PRESENTS_ICI = [], minuteurDirect = null, minuteurEnLigne = null, fileEnLigne = Promise.resolve(), attenteEnLigne = null, alerteEnLigne = false;
+
+// Ouvrir la propal d'un collègue depuis « Les propals de vos collègues ».
+async function ouvrirPartagee(id, proprietaire) {
+  try {
+    const p = await CPT().biblio.lire(id, proprietaire);
+    if (!p) { message('Cette propal n’est plus partagée avec vous.', true); rendreBibliotheque(); return; }
+    lierIci(id, proprietaire); DEJA_LU = id;
+    ouvrir(p); sauver();
+  } catch (e) { message(e.message, true); }
+}
+// Avant d'ouvrir une autre propal : ce qui n'est pas encore parti en ligne part maintenant (avec la propal qu'on quitte), puis on sort.
+function avantOuverture() {
+  if (LIEN && S) envoyerDifferences();
+  if (LIEN && S && minuteurEnLigne) enregistrerEnLigne(LIEN, S, resumeIci());
+  quitterDirect();
+}
+function quitterDirect() {
+  clearTimeout(minuteurDirect); minuteurDirect = null;
+  clearTimeout(minuteurEnLigne); minuteurEnLigne = null;
+  LIEN = null; BASE = null; PRESENTS_ICI = [];
+  if (window.DIRECT) DIRECT.fermer();
+  majBandeau(); majCompte();
+}
+// Après l'ouverture (ou une connexion) : si la propal est en ligne et qu'on y a accès, on la lie et on rejoint son canal.
+async function apresOuverture() {
+  const id = S && S.id, proprio = S ? liens()[S.id] : null;
+  const dejaLu = DEJA_LU === id; DEJA_LU = null;
+  if (!S || !proprio || !connecte() || !CPT().uid()) { if (LIEN) quitterDirect(); else { majBandeau(); majCompte(); } return; }
+  if (LIEN && LIEN.id === id && LIEN.proprietaire === proprio) return;
+  if (LIEN) quitterDirect();
+  const lien = LIEN = {id, proprietaire: proprio, nom: ''};
+  BASE = cloner(S);
+  majBandeau(); majCompte();
+  if (chezCollegue(lien)) {
+    try { const c = await CPT().biblio.collegues(); lien.nom = (c[proprio] && c[proprio].nom) || ''; } catch (e) { /* le bandeau dit « un collègue » */ }
+    if (LIEN === lien) majBandeau();
+  }
+  if (!dejaLu) {
+    // Ouverte depuis « Vos propals » : la version en ligne a peut-être bougé depuis (un collègue y a travaillé).
+    let p;
+    try { p = await CPT().biblio.lire(id, proprio); } catch (e) { p = undefined; }   // hors ligne : on garde ce navigateur
+    if (LIEN !== lien) return;
+    if (p === null) {
+      delierIci(id); quitterDirect();
+      if (chezCollegue(lien)) message(`Cette propal n’est plus partagée avec vous${lien.nom ? ', ou ' + lien.nom + ' l’a retirée' : ''} : vos changements restent dans ce navigateur.`, true, 8000);
+      return;
+    }
+    if (p && String(p.modifie || '') > String(S.modifie || '')) appliquerDistant(differences(S, p));
+    else if (p && String(p.modifie || '') < String(S.modifie || '')) planifierEnLigne();
+  }
+  if (!window.DIRECT || LIEN !== lien) return;
+  const moi = CPT().actuel(), rang = CPT().PROFILS.indexOf(moi);
+  DIRECT.ouvrir({
+    sujet: `propal:${proprio}:${id}`, url: CPT().direct.url, cle: CPT().direct.cle, jeton: CPT().direct.jeton,
+    moi: {nom: moi.nom, prenom: CPT().prenom(moi), initiales: CPT().initiales(moi), couleur: DIRECT.couleurDe(rang)},
+    surMessage: recevoirDirect,
+    surPresents: L => { PRESENTS_ICI = L; majBandeau(); },
+  });
+}
+function planifierEnLigne() { clearTimeout(minuteurEnLigne); minuteurEnLigne = setTimeout(() => enregistrerEnLigne(), 2500); }
+function changementDirect() {
+  planifierEnLigne();
+  if (!minuteurDirect) minuteurDirect = setTimeout(envoyerDifferences, 100);    // 10 envois par seconde au plus, pendant la frappe
+}
+// Ce qui a changé depuis le dernier envoi part chez les autres, par paquets de 60 ko au plus.
+function envoyerDifferences() {
+  clearTimeout(minuteurDirect); minuteurDirect = null;
+  if (!LIEN || !S || !BASE) return;
+  const L = differences(BASE, S);
+  if (!L.length) return;
+  for (const d of L) appliquer(BASE, d);
+  if (!window.DIRECT || !DIRECT.actif() || !DIRECT.presents().length) return;   // seul : l'enregistrement en ligne suffit
+  const MAX = 60000, gros = [];
+  let paquet = [], taille = 0;
+  for (const d of L) {
+    const t = JSON.stringify(d).length;
+    if (t > MAX) { gros.push(d); continue; }
+    if (taille + t > MAX && paquet.length) { DIRECT.envoyer('patch', {p: paquet}); paquet = []; taille = 0; }
+    paquet.push(d); taille += t;
+  }
+  if (paquet.length) DIRECT.envoyer('patch', {p: paquet});
+  if (gros.length) { const lien = LIEN; enregistrerEnLigne().then(ok => { if (ok && LIEN === lien) DIRECT.envoyer('relire', {}); }); }
+}
+// Un changement reçu : il s'applique à la propal et à ce que les autres en ont ; rien ne repart.
+function appliquerDistant(L) {
+  if (!S || !L || !L.length) return;
+  envoyerDifferences();                         // mes changements pas encore partis d'abord : ils ne seront ni perdus ni renvoyés
+  DISTANT = true;
+  try {
+    for (const d of L) { appliquer(S, d); if (BASE) appliquer(BASE, d); }
+    remplirInfos();
+    calculer();
+    majPanneau(afficher());
+    sauver();
+  } finally { DISTANT = false; }
+}
+async function relireEnLigne() {
+  const lien = LIEN;
+  if (!lien || !BASE) return;
+  let p;
+  try { p = await CPT().biblio.lire(lien.id, lien.proprietaire); } catch (e) { return; }
+  if (p && LIEN === lien) appliquerDistant(differences(BASE, p));
+}
+function recevoirDirect(evt, d) {
+  if (!LIEN || !S) return;
+  if (evt === 'patch' && Array.isArray(d.p)) appliquerDistant(d.p);
+  else if (evt === 'bonjour') {
+    // Quelqu'un arrive : il a ouvert la version en ligne. Ce qui n'y est pas encore y part, puis on le prévient.
+    envoyerDifferences();
+    const lien = LIEN;
+    enregistrerEnLigne().then(ok => { if (ok && LIEN === lien) DIRECT.envoyer('a-jour', {modifie: S.modifie}); });
+  } else if (evt === 'relire' || (evt === 'a-jour' && String(d.modifie || '') > String((BASE && BASE.modifie) || ''))) relireEnLigne();
+}
+// L'enregistrement en ligne, l'un après l'autre. Un enregistrement prévu et pas encore parti emporte les changements suivants.
+function enregistrerEnLigne(lien = LIEN, p = S, resume) {
+  clearTimeout(minuteurEnLigne); minuteurEnLigne = null;
+  if (!lien || !p || !connecte()) return Promise.resolve(false);
+  if (attenteEnLigne && attenteEnLigne.lien === lien && attenteEnLigne.p === p) return attenteEnLigne.promesse;
+  const tache = {lien, p, resume};
+  tache.promesse = fileEnLigne = fileEnLigne.then(async () => {
+    if (attenteEnLigne === tache) attenteEnLigne = null;
+    const r = p === S ? resumeIci() : (tache.resume || {client: p.infos.client, projet: p.infos.projet, solutions: []});
+    try {
+      let ok = await CPT().biblio.maj(lien.proprietaire, p, r);
+      if (!ok && !chezCollegue(lien)) { await CPT().biblio.enregistrer(p, r); ok = true; }   // la mienne, retirée entre-temps : on la remet
+      if (!ok) {
+        delierIci(lien.id);
+        if (LIEN === lien) quitterDirect();
+        message(`Cette propal n’est plus partagée avec vous${lien.nom ? ', ou ' + lien.nom + ' l’a retirée' : ''} : vos derniers changements restent dans ce navigateur.`, true, 8000);
+        return false;
+      }
+      alerteEnLigne = false;
+      if (LIEN === lien) $('#etat').textContent = `Enregistrée en ligne à ${heure()}`;
+      return true;
+    } catch (e) {
+      if (LIEN === lien) {
+        $('#etat').textContent = 'Pas encore enregistrée en ligne';
+        if (!alerteEnLigne) { alerteEnLigne = true; message(`${e.message} La propal reste dans ce navigateur ; le site réessaie tout seul.`, true, 8000); }
+        clearTimeout(minuteurEnLigne); minuteurEnLigne = setTimeout(() => enregistrerEnLigne(), 15000);
+      }
+      return false;
+    }
+  });
+  attenteEnLigne = tache;
+  return tache.promesse;
+}
+// Le bandeau au-dessus des pages : chez un collègue (citron), ou seul avec d'autres dans sa propal (papier).
+function majBandeau() {
+  const vue = $('#vue-propal');
+  if (!vue) return;
+  const chez = chezCollegue(), autres = LIEN ? PRESENTS_ICI : [];
+  const voir = !!LIEN && (chez || autres.length > 0);
+  vue.classList.toggle('chez-collegue', chez);
+  vue.classList.toggle('avec-bandeau', voir);
+  let b = $('#direct-bandeau');
+  if (!voir) { if (b) b.hidden = true; return; }
+  if (!b) { b = document.createElement('div'); b.id = 'direct-bandeau'; b.className = 'direct-bandeau'; b.setAttribute('role', 'status'); vue.append(b); }
+  b.hidden = false;
+  const noms = autres.map(a => a.prenom || a.nom);
+  const ensemble = noms.length ? `${noms.length > 1 ? noms.slice(0, -1).join(', ') + ' et ' + noms[noms.length - 1] + ' sont' : noms[0] + ' est'} aussi dans cette propal : chacun voit les changements ${noms.length > 1 ? 'des autres' : 'de l’autre'} en direct.` : '';
+  const pastilles = autres.map(a => `<span class="direct-pastille" style="--c:${esc(a.couleur)}" title="${esc(a.nom)}">${esc(a.initiales)}</span>`).join('');
+  const nom = LIEN.nom || '';
+  b.innerHTML = chez
+    ? `<span class="direct-titre">Propal ${esc(nom ? de(nom) : 'd’un collègue')}</span><span class="direct-texte">Ce n’est pas votre propal : tout ce que vous changez s’enregistre dans la bibliothèque ${esc(nom ? de(nom) : 'de votre collègue')}.${ensemble ? ' ' + esc(ensemble) : ''}</span><span class="direct-pastilles">${pastilles}</span>`
+    : `<span class="direct-titre">En direct</span><span class="direct-texte">${esc(ensemble)}</span><span class="direct-pastilles">${pastilles}</span>`;
+}
 
 /* ---------- vues et messages ---------- */
 function montrer(v) {
@@ -2321,6 +2550,7 @@ document.addEventListener('click', e => {
   else if (a.action === 'accueil') montrer('bibliotheque');                 // le logo en haut à gauche : la page d'accueil (04/12/2026)
   else if (a.action === 'biblio-enregistrer') enregistrerBiblio();
   else if (a.biblioOuvrir) ouvrirBiblio(a.biblioOuvrir);
+  else if (a.partageeOuvrir) ouvrirPartagee(a.partageeOuvrir, a.proprietaire);
   else if (a.biblioSupprimer) supprimerBiblio(a.biblioSupprimer);
   else if (a.biblioAjouter) { const p = STOCK.lire(kPropal(a.biblioAjouter)); if (p) enregistrerBiblio(p); }
   else if (a.action === 'ouvrir-fichier') { $('#choix-fichier').value = ''; $('#choix-fichier').click(); }
@@ -3136,5 +3366,7 @@ if (p) ouvrir(p); else montrer('bibliotheque');
 // Profils (04/12/2026) : assets/comptes.js affiche les messages du site et prévient quand on se connecte ou se déconnecte.
 window.gcMessage = message;
 majCompte();
-window.addEventListener('compte-change', () => { majCompte(); if ($('#vue-bibliotheque').classList.contains('active')) rendreBibliotheque(); });
+window.addEventListener('compte-change', () => { majCompte(); if (S) apresOuverture(); if ($('#vue-bibliotheque').classList.contains('active')) rendreBibliotheque(); });
+// En quittant le site : ce qui n'est pas encore en ligne part tout de suite.
+addEventListener('pagehide', () => { if (LIEN && S && minuteurEnLigne) { envoyerDifferences(); enregistrerEnLigne(); } });
 })();
