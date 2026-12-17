@@ -2242,6 +2242,7 @@ function rendreBibliotheque() {
     modeles: `<div class="biblio-tete"><h1>Les modèles</h1><p>Partez d’un modèle : ses pages arrivent dans une nouvelle propal, déjà mises en page. Vous pourrez cocher d’autres solutions ensuite. Plus bas, les PDF déjà produits et les anciennes propals.</p></div>`,
   }[r];
   const vos = `<section class="rubrique" id="vos-propals"><div class="rubrique-tete"><h2>Vos propals</h2><p>Gardées dans ce navigateur. Enregistrez le fichier pour les garder ailleurs.</p></div>
+      <div class="biblio-tout" hidden></div>
       ${idx.length ? `<div class="cartes">${idx.map(x => carteProp(x, `data-ouvrir="${esc(x.id)}"`,
         (connecte() ? `<button type="button" class="btn-lien" data-biblio-ajouter="${esc(x.id)}">Mettre dans ma bibliothèque</button>` : '')
         + `<button type="button" class="btn-lien" data-dupliquer="${esc(x.id)}">Dupliquer</button><button type="button" class="btn-lien" data-exporter="${esc(x.id)}">Enregistrer le fichier</button><button type="button" class="btn-lien" data-supprimer="${esc(x.id)}">Supprimer</button>`,
@@ -2306,6 +2307,7 @@ async function remplirMaBiblio() {
   try { L = await CPT().biblio.liste(); } catch (e) { zone.innerHTML = `<p class="vide">${esc(e.message)}</p>`; return; }
   // Les propals que des collègues partagent avec moi, et leurs noms (15/12/2026). Sans le SQL des partages : rien, comme avant.
   try { [P, C] = await Promise.all([CPT().biblio.partagees(), CPT().biblio.collegues()]); } catch (e) { P = []; C = {}; }
+  majToutMettre(L);
   const moi = CPT().uid();
   const par = x => x.modifie_par && x.modifie_par !== moi && C[x.modifie_par] ? ` <span class="par">par ${esc(C[x.modifie_par].nom)}</span>` : '';
   const quand = x => esc(quandFr(x.modifie || x.enregistre));
@@ -2319,15 +2321,86 @@ async function remplirMaBiblio() {
         {qui: 'de ' + ((C[x.proprietaire] && C[x.proprietaire].nom) || 'un collègue'), quand: 'Modifiée le ' + quand(x) + par(x)})).join('')}</div></div>` : '');
   filtrerBiblio();
 }
+async function envoyerEnBiblio(p) {
+  const r = (STOCK.lire(K_INDEX) || []).find(x => x.id === p.id) || {}, moi = CPT().uid();
+  await CPT().biblio.enregistrer(p, {client: p.infos.client, projet: p.infos.projet, solutions: r.solutions || []});
+  // Désormais en ligne : elle s'enregistre seule, et on peut y travailler à plusieurs (15/12/2026).
+  lierIci(p.id, moi);
+}
+
+/* « Tout mettre dans ma bibliothèque » (17/12/2026, Ilian : « Oui, ajoute-le ») : les propals faites avant la bibliothèque sont
+   restées dans le navigateur de chacun, donc personne d'autre ne les voit. Le bandeau, en haut de « Vos propals », les compte et les
+   envoie d'un coup. Il laisse de côté celles qui sont déjà en ligne (un collègue a pu les modifier depuis : on n'écrase rien) et
+   celles qui sont dans la bibliothèque d'un autre. */
+let ENVOI = null;             // pendant l'envoi : {n, total}
+const compter = (n, un, plusieurs) => n > 1 ? `${n} ${plusieurs}` : `1 ${un}`;
+function pasEnLigne(L) {
+  const la = new Set(L.map(x => String(x.id))), l = liens(), moi = CPT().uid();
+  return (STOCK.lire(K_INDEX) || []).filter(x => !la.has(String(x.id)) && (!l[x.id] || l[x.id] === moi));
+}
+function majToutMettre(L) {
+  const z = $('#vos-propals .biblio-tout');
+  if (!z) return;
+  const reste = L ? pasEnLigne(L) : [];
+  // « Mettre dans ma bibliothèque » ne reste que sous les propals qui n'y sont pas.
+  if (L) {
+    const ids = new Set(reste.map(x => String(x.id)));
+    $$('#vos-propals [data-biblio-ajouter]').forEach(b => { b.hidden = !ids.has(b.dataset.biblioAjouter); });
+  }
+  z.hidden = !ENVOI && !reste.length;
+  if (z.hidden) { z.innerHTML = ''; return; }
+  const plusieurs = reste.length > 1;
+  z.innerHTML = ENVOI && ENVOI.total
+    ? `<p role="status">Envoi de la propal ${ENVOI.n} sur ${ENVOI.total}… Gardez cette page ouverte.</p>`
+    : `<p><b>${compter(reste.length, 'propal', 'propals')}</b> de ce navigateur ${plusieurs ? 'ne sont' : 'n’est'} pas encore dans votre bibliothèque : vos collègues ne ${plusieurs ? 'les' : 'la'} voient pas.</p>
+      <button type="button" class="btn" data-action="biblio-tout"${ENVOI ? ' disabled' : ''}>${plusieurs ? 'Tout mettre dans ma bibliothèque' : 'La mettre dans ma bibliothèque'}</button>`;
+}
+async function toutMettre() {
+  if (ENVOI || !connecte()) return;
+  const uid = CPT().uid(), nom = x => x.client || 'Sans nom de client';
+  ENVOI = {n: 0, total: 0};
+  let faites = 0, L = [], erreur = '';
+  const ratees = [];
+  try {
+    L = pasEnLigne(await CPT().biblio.liste());      // relu maintenant : un autre onglet a pu en envoyer entre-temps
+    if (L.length) {
+      const pl = L.length > 1;
+      const noms = L.slice(0, 10).map(x => '• ' + [nom(x), x.projet].filter(Boolean).join(', ')).join('\n')
+        + (L.length > 10 ? `\n• et ${compter(L.length - 10, 'autre', 'autres')}` : '');
+      if (!confirm(`Mettre ${pl ? 'ces ' + L.length + ' propals' : 'cette propal'} dans votre bibliothèque ?\n\n${noms}\n\n${pl ? 'Elles seront gardées' : 'Elle sera gardée'} en ligne, sur votre profil. La direction et les collègues qui ont accès à votre bibliothèque pourront ${pl ? 'les ouvrir et les' : 'l’ouvrir et la'} modifier.`)) return;
+      if (S && L.some(x => x.id === S.id)) sauver();
+      ENVOI.total = L.length;
+      let suite = 0;                                 // deux échecs d'affilée (plus d'internet…) : on s'arrête
+      for (const x of L) {
+        if (CPT().uid() !== uid) { erreur = 'Vous n’êtes plus connecté.'; break; }
+        ENVOI.n++; majToutMettre();
+        try {
+          const p = STOCK.lire(kPropal(x.id));
+          if (!p || !p.infos) throw new Error('Une propal est illisible dans ce navigateur.');
+          await envoyerEnBiblio(p);
+          faites++; suite = 0;
+        } catch (e) { ratees.push(x); erreur = e.message; if (++suite === 2) break; }
+      }
+    }
+  } catch (e) { erreur = e.message; }
+  finally {
+    ENVOI = null;
+    if (faites && S) apresOuverture();
+    if ($('#vue-bibliotheque').classList.contains('active')) rendreBibliotheque();
+  }
+  if (erreur) {
+    const quoi = L.length ? `${faites} sur ${L.length} dans votre bibliothèque.${ratees.length ? ' Pas envoyée : ' + ratees.map(x => '« ' + nom(x) + ' »').join(', ') + '.' : ''} ` : '';
+    message(quoi + erreur, true, 10000);
+  } else if (faites) {
+    message(`${faites > 1 ? faites + ' propals sont' : 'La propal est'} maintenant dans votre bibliothèque. ${faites > 1 ? 'Leurs' : 'Ses'} prochains changements s’y enregistreront seuls.`, false, 6000);
+  }
+}
 // Sans propal donnée : la propal ouverte. Le résumé (solutions) vient de la liste de ce navigateur.
 async function enregistrerBiblio(p) {
   if (!connecte()) { message('Connectez-vous d’abord, en haut à droite.', true); return; }
   if (!p) { if (!S) { message('Ouvrez ou créez d’abord une propal.', true); return; } sauver(); p = S; }
-  const r = (STOCK.lire(K_INDEX) || []).find(x => x.id === p.id) || {};
   try {
-    await CPT().biblio.enregistrer(p, {client: p.infos.client, projet: p.infos.projet, solutions: r.solutions || []});
-    // Désormais en ligne : elle s'enregistre seule, et on peut y travailler à plusieurs (15/12/2026).
-    lierIci(p.id, CPT().uid());
+    await envoyerEnBiblio(p);
     if (S && p.id === S.id) apresOuverture();
     message(`« ${p.infos.client || 'Sans nom de client'} » est enregistrée dans votre bibliothèque. Ses prochains changements s’y enregistreront seuls.`);
     if ($('#vue-bibliotheque').classList.contains('active')) rendreBibliotheque();
@@ -2618,6 +2691,7 @@ document.addEventListener('click', e => {
   }
   else if (a.action === 'accueil') montrer('bibliotheque');                 // le logo en haut à gauche : la page d'accueil (04/12/2026)
   else if (a.action === 'biblio-enregistrer') enregistrerBiblio();
+  else if (a.action === 'biblio-tout') toutMettre();
   else if (a.biblioOuvrir) ouvrirBiblio(a.biblioOuvrir);
   else if (a.partageeOuvrir) ouvrirPartagee(a.partageeOuvrir, a.proprietaire);
   else if (a.biblioSupprimer) supprimerBiblio(a.biblioSupprimer);

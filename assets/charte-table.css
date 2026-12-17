@@ -122,6 +122,14 @@ body[data-vue="bibliotheque"] .toast{bottom:96px}
 #vue-bibliotheque .liste th{border-bottom-color:rgba(241,241,234,.5)}
 #vue-bibliotheque .filtre{border-bottom-color:rgba(241,241,234,.38)}
 #vue-bibliotheque a{color:var(--cit)}
+/* « Tout mettre dans ma bibliothèque » (17/12/2026) : une phrase et un bouton, en haut de « Vos propals ». */
+.biblio-tout{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin:0 0 24px}
+.biblio-tout[hidden]{display:none}
+.biblio-tout p{margin:0;max-width:100ch;font-size:13.5px;line-height:1.5;color:var(--t-txt2)}
+.biblio-tout b{color:var(--t-txt)}
+.biblio-tout .btn{color:var(--t-txt);transition:background-color 150ms ease,transform 160ms ease-out}
+.biblio-tout .btn:active{transform:scale(.97)}
+.biblio-tout .btn:disabled{opacity:.5;cursor:wait}
 .biblio-partagees{margin-top:32px;padding-top:22px;border-top:1px dashed rgba(241,241,234,.16)}
 .biblio-partagees h3{color:var(--t-txt)}
 /* Les cartes : la première page posée à plat sur la table ; elle se redresse au survol ou quand on passe dessus au clavier. */
