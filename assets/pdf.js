@@ -441,6 +441,80 @@ function dessinerImage(D, sortie, el, cs, b, op) {
   sortie.push(`q ${etat(D, op)}${n(b.x)} ${n(b.y)} ${n(b.w)} ${n(b.h)} re W n ${n(w)} 0 0 ${n(-h)} ${n(x)} ${n(y + h)} cm ${D.images.get(src).nom} Do Q`);
 }
 // reste : les éléments positionnés croisés en chemin, dessinés après le flux normal de l'élément qui les rassemble.
+/* ---------- schémas (17/12/2026) ----------
+   Les traits, flèches et formes des schémas sont des <svg> écrits dans la slide : avant, ils manquaient dans le PDF.
+   Repris en vectoriel : polygon, polyline, line, rect, circle, path (M L H V C Z en majuscules, les seuls utilisés),
+   les pointes de flèche (marker-end) et les motifs (pattern). */
+function traceSVG(f) {
+  const v = a => parseFloat(f.getAttribute(a)) || 0, pts = [];
+  if (f.tagName === 'line') return {d: `${n(v('x1'))} ${n(v('y1'))} m ${n(v('x2'))} ${n(v('y2'))} l`, fin: [v('x1'), v('y1'), v('x2'), v('y2')]};
+  if (f.tagName === 'rect') return {d: chemin(v('x'), v('y'), v('width'), v('height'), v('rx'))};
+  if (f.tagName === 'circle') return {d: chemin(v('cx') - v('r'), v('cy') - v('r'), 2 * v('r'), 2 * v('r'), v('r'))};
+  if (f.tagName === 'polygon' || f.tagName === 'polyline') {
+    const l = (f.getAttribute('points').match(/-?[\d.]+/g) || []).map(Number);
+    for (let i = 0; i + 1 < l.length; i += 2) pts.push(`${n(l[i])} ${n(l[i + 1])} ${i ? 'l' : 'm'}`);
+    return {d: pts.join(' ') + (f.tagName === 'polygon' ? ' h' : ''), fin: l.slice(-4)};
+  }
+  if (f.tagName !== 'path') return null;
+  let x = 0, y = 0, dx = 0, dy = 0, fin = null;
+  for (const [, c, reste] of f.getAttribute('d').matchAll(/([a-zA-Z])([^a-zA-Z]*)/g)) {
+    const l = (reste.match(/-?(?:\d+\.?\d*|\.\d+)/g) || []).map(Number);
+    if (c === 'Z' || c === 'z') { pts.push('h'); x = dx; y = dy; continue; }
+    const pas = {M: 2, L: 2, H: 1, V: 1, C: 6}[c];
+    if (!pas) return null;
+    for (let i = 0; i + pas <= l.length; i += pas) {
+      let X = l[i + pas - 2], Y = l[i + pas - 1];
+      if (c === 'H') { X = l[i]; Y = y; } else if (c === 'V') { X = x; Y = l[i]; }
+      if (c === 'M' && !i) { pts.push(`${n(X)} ${n(Y)} m`); dx = X; dy = Y; }
+      else if (c === 'C') { pts.push(`${l.slice(i, i + 6).map(n).join(' ')} c`); fin = [l[i + 2], l[i + 3], X, Y]; }
+      else { pts.push(`${n(X)} ${n(Y)} l`); fin = [x, y, X, Y]; }
+      x = X; y = Y;
+    }
+  }
+  return {d: pts.join(' '), fin};
+}
+function dessinerFormes(D, sortie, parent, op, matrice) {
+  for (const f of parent.children) {
+    if (f.matches('defs, marker, pattern, title, desc')) continue;
+    const cs = getComputedStyle(f), opacite = op * parseFloat(cs.opacity);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || !(opacite > 0)) continue;
+    if (f.tagName === 'g') { dessinerFormes(D, sortie, f, opacite, matrice); continue; }
+    const t = traceSVG(f);
+    if (!t) { D.manquants.add('une partie de schéma'); continue; }
+    const m = matrice(f);
+    sortie.push(`q ${[m.a, m.b, m.c, m.d, m.e, m.f].map(n).join(' ')} cm`);
+    const motif = cs.fill.match(/url\("?#([^")]+)"?\)/), fond = parseCouleur(cs.fill);
+    if (motif) {
+      const p = f.ownerSVGElement.querySelector('#' + CSS.escape(motif[1])), b = f.getBBox();
+      if (p) {
+        const w = p.width.baseVal.value, h = p.height.baseVal.value;
+        sortie.push(`q ${t.d} W n`);
+        for (let Y = Math.floor(b.y / h) * h; Y < b.y + b.height; Y += h)
+          for (let X = Math.floor(b.x / w) * w; X < b.x + b.width; X += w) {
+            sortie.push(`q 1 0 0 1 ${n(X)} ${n(Y)} cm 0 0 ${n(w)} ${n(h)} re W n`);
+            dessinerFormes(D, sortie, p, opacite, () => new DOMMatrix());
+            sortie.push('Q');
+          }
+        sortie.push('Q');
+      }
+    } else if (fond.a) sortie.push(`q ${etat(D, fond.a * parseFloat(cs.fillOpacity) * opacite)}${rvb(fond)} rg ${t.d} f Q`);
+    const trait = parseCouleur(cs.stroke), e = parseFloat(cs.strokeWidth) || 0;
+    if (trait.a && e) {
+      const bout = {butt: 0, round: 1, square: 2}[cs.strokeLinecap] || 0, coin = {miter: 0, round: 1, bevel: 2}[cs.strokeLinejoin] || 0;
+      const tirets = cs.strokeDasharray === 'none' ? '' : `[${cs.strokeDasharray.match(/[\d.]+/g).map(Number).map(n).join(' ')}] ${n(parseFloat(cs.strokeDashoffset) || 0)} d `;
+      sortie.push(`q ${etat(D, trait.a * parseFloat(cs.strokeOpacity) * opacite)}${rvb(trait)} RG ${n(e)} w ${bout} J ${coin} j 4 M ${tirets}${t.d} S Q`);
+      const fl = (cs.markerEnd || '').match(/url\("?[^#"]*#([^")]+)"?\)/), k = fl && f.ownerSVGElement.querySelector('#' + CSS.escape(fl[1]));
+      if (k && t.fin) {
+        const [x0, y0, x1, y1] = t.fin, g = Math.hypot(x1 - x0, y1 - y0) || 1, c = (x1 - x0) / g, s = (y1 - y0) / g;
+        const z = k.markerWidth.baseVal.value * e / k.viewBox.baseVal.width, rx = k.refX.baseVal.value, ry = k.refY.baseVal.value;
+        sortie.push(`q ${[c * z, s * z, -s * z, c * z, x1 - (c * rx - s * ry) * z, y1 - (s * rx + c * ry) * z].map(n).join(' ')} cm`);
+        dessinerFormes(D, sortie, k, opacite, () => new DOMMatrix());
+        sortie.push('Q');
+      }
+    }
+    sortie.push('Q');
+  }
+}
 function parcourir(D, sortie, el, op, o, reste) {
   const cs = getComputedStyle(el);
   if (cs.display === 'none') return;
@@ -458,6 +532,12 @@ function parcourir(D, sortie, el, op, o, reste) {
   const visible = cs.visibility !== 'hidden';
   if (visible) {
     const fond = parseCouleur(cs.backgroundColor), rayon = parseFloat(cs.borderTopLeftRadius) || 0;
+    // L'ombre nette des pictos (17/12/2026) : même forme que la case, décalée, sans flou. Les ombres floues ne sont pas reprises.
+    const ombre = cs.boxShadow.match(/^(rgba?\([^)]+\)) (-?[\d.]+)px (-?[\d.]+)px 0px 0px$/);
+    if (ombre && fond.a && !el.matches(SANS_FOND)) {
+      const c = parseCouleur(ombre[1]);
+      sortie.push(`q ${etat(D, c.a * opacite)}${rvb(c)} rg ${chemin(b.x + parseFloat(ombre[2]), b.y + parseFloat(ombre[3]), b.w, b.h, rayon)} f Q`);
+    }
     if (fond.a && !el.matches(SANS_FOND)) sortie.push(`q ${etat(D, fond.a * opacite)}${rvb(fond)} rg ${chemin(b.x, b.y, b.w, b.h, rayon)} f Q`);
     const image = cs.backgroundImage;
     if (image && image !== 'none') {
@@ -473,6 +553,12 @@ function parcourir(D, sortie, el, op, o, reste) {
     }
     dessinerBordures(D, sortie, el, cs, b, opacite);
     if (el.tagName === 'IMG') { dessinerImage(D, sortie, el, cs, b, opacite); return; }
+    if (el.tagName === 'svg') {
+      sortie.push(`q 1 0 0 1 ${n(brut.g)} ${n(brut.h)} cm`);
+      dessinerFormes(D, sortie, el, opacite, f => f.getCTM());
+      sortie.push('Q');
+      return;
+    }
     // Les puces carrées dessinées en CSS (::before vide, placé en absolu, avec une couleur de fond), comme « .puces .it::before ».
     for (const pseudo of ['::before', '::after']) {
       const ps = getComputedStyle(el, pseudo);

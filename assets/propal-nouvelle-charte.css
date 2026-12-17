@@ -85,7 +85,14 @@ aside.notes{display:none}
 .fd .it{border-top-color:var(--fil-s)}
 .it .T5+.pt,.it .T5+.txt{margin-top:6px}
 .grille{position:absolute;display:grid;column-gap:32px;row-gap:22px}
-.ic{width:44px;height:44px;background:var(--cit);display:flex;align-items:center;justify-content:center;flex:none}
+/* L'ombre des pictos (Ilian, 17/12/2026) : chaque case qui porte un picto a une ombre nette, décalée, jamais floue.
+   Sombre sur un fond clair ou citron, claire sur un fond foncé. --ombre suit l'aplat sur lequel la case est posée ;
+   --omb-s et --omb-c servent quand la case est posée sur un aplat dont elle n'est pas l'enfant, ou quand elle est elle-même un aplat. */
+:root{--omb-s:rgba(1,5,6,.14);--omb-c:rgba(241,241,234,.2);--ombre:var(--omb-s)}
+.fd,.ap-noir,.ap-vp{--ombre:var(--omb-c)}
+.ap-cit,.ap-blanc,.cadre{--ombre:var(--omb-s)}
+.ic{width:44px;height:44px;background:var(--cit);display:flex;align-items:center;justify-content:center;flex:none;box-shadow:5px 7px 0 var(--ombre)}
+.ic.p,.ic.m{box-shadow:4px 5px 0 var(--ombre)}
 .ic img{width:24px;height:24px}
 .ici{display:flex;gap:16px;align-items:flex-start}
 .etape .no{font-size:60px;display:block;margin-bottom:10px}
