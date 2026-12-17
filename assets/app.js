@@ -281,9 +281,13 @@ function construire() {
     });
     // Les textes qui contiennent un numéro de partie. « nu » : un numéro seul (« 03 », « 3.1 ») dans un numéro en contour,
     // une étiquette ou la liste « Dans cette partie ».
+    // Une page de solution qui porte un « 01 » a une liste numérotée (01, 02, 03…) : son « 03 » est un rang, pas un numéro de partie
+    // (17/12/2026, Ilian : « dans la partie centrex, il y a un problème d'indexation » : 01, 02, 04, 04, 05, 06).
+    const liste = P.src.type === 'module' && [...el.querySelectorAll('.no')].some(x => x.textContent.trim() === '01');
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     while (w.nextNode()) {
       const n = w.currentNode;
+      if (liste && /^\s*0\d\s*$/.test(n.nodeValue) && n.parentElement.closest('.no')) continue;
       if (!/\d/.test(n.nodeValue) || n.parentElement.closest('.champ, [data-image], .besoin-no')) continue;   // les numéros des besoins (01) se calculent à part
       if (P.produit && n.parentElement.classList.contains('sn')) { P.snFiche = n; continue; }
       // (le numéro d'une étape, « 03 Nous vous l'expédions » dans Office (.tt) ou « 03 Le pare-feu bloque » dans la Cybersécurité (.ch),
