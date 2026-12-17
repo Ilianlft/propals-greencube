@@ -6,6 +6,9 @@
      printf %s 'NOUVEAU' | shasum -a 256) et la coller dans EMPREINTE.
    - Une fois le bon mot de passe tapé, l'onglet reste ouvert jusqu'à sa fermeture
      (sessionStorage). Un nouvel onglet ou une nouvelle fenêtre redemande le mot de passe.
+   - « Rester connecté » (17/12/2026, demande d'Ilian) : si la case est cochée, ce navigateur retient
+     l'accès (localStorage, l'empreinte seulement) jusqu'à « Se déconnecter » (assets/comptes.js)
+     ou jusqu'à ce que le mot de passe du site change.
    - C'est un verrou d'accès, pas un coffre : le site tourne sans serveur, donc quelqu'un
      qui a les fichiers peut toujours les ouvrir autrement que par cette page.
    - Le site reste mis en page derrière le voile (visibility, pas display) : app.js mesure
@@ -16,7 +19,7 @@
   var CLE = 'gct-propals-acces';
 
   function dejaOuvert() {
-    try { return sessionStorage.getItem(CLE) === EMPREINTE; } catch (e) { return false; }
+    try { return sessionStorage.getItem(CLE) === EMPREINTE || localStorage.getItem(CLE) === EMPREINTE; } catch (e) { return false; }
   }
   if (dejaOuvert()) return;
 
@@ -34,6 +37,9 @@
     '#acces label{font-size:14px;color:var(--tx,#d9dcd3)}',
     '#acces input{font:inherit;font-size:16px;padding:12px 14px;border:1px solid var(--fil-s,#2c3a37);border-radius:0;background:#0b1413;color:var(--pap,#f1f1ea)}',
     '#acces input:focus{outline:2px solid var(--cit,#b4c946);outline-offset:1px}',
+    '#acces .acces-rester{display:flex;align-items:flex-start;gap:10px;cursor:pointer}',
+    '#acces .acces-rester input{flex:none;width:18px;height:18px;margin:1px 0 0;padding:0;accent-color:var(--cit,#b4c946);cursor:pointer}',
+    '#acces .acces-rester small{display:block;margin-top:2px;font-size:12.5px;color:var(--tx2,#9fa69c)}',
     '#acces button{font:inherit;font-family:"Sofia Sans Condensed",sans-serif;font-weight:700;font-size:16px;letter-spacing:.04em;text-transform:uppercase;padding:12px 14px;border:0;border-radius:0;background:var(--cit,#b4c946);color:var(--noir,#010506);cursor:pointer}',
     '#acces .acces-erreur{min-height:20px;margin:0;font-size:14px;color:#f0a58f}'
   ].join('\n');
@@ -88,6 +94,7 @@
         '<p class="acces-titre" id="acces-titre">Propositions commerciales</p>' +
         '<label for="acces-mdp">Mot de passe</label>' +
         '<input type="password" id="acces-mdp" autocomplete="current-password" required>' +
+        '<label class="acces-rester"><input type="checkbox" id="acces-rester"><span>Rester connecté<small>À ne pas cocher sur un ordinateur partagé.</small></span></label>' +
         '<button type="submit">Entrer</button>' +
         '<p class="acces-erreur" id="acces-erreur" role="alert"></p>' +
       '</form>';
@@ -99,6 +106,9 @@
       ev.preventDefault();
       if (sha256(champ.value) === EMPREINTE) {
         try { sessionStorage.setItem(CLE, EMPREINTE); } catch (e) { /* l'onglet redemandera, sans gravité */ }
+        if (voile.querySelector('#acces-rester').checked) {
+          try { localStorage.setItem(CLE, EMPREINTE); } catch (e) { /* le navigateur redemandera, sans gravité */ }
+        }
         voile.remove();
         racine.classList.remove('verrou');
         window.dispatchEvent(new Event('resize'));

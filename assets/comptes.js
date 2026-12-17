@@ -17,6 +17,8 @@
    - Les adresses des profils sont ici, car Supabase connecte par adresse e-mail. Ce fichier est en ligne depuis le 04/12/2026,
      avec l'accord d'Ilian (« Oui, publie ») : le dépôt GitHub étant public, ces adresses sont lisibles par tous.
    - Une adresse vide ou fausse se corrige dans la fenêtre de connexion ; celle qui marche est retenue par ce navigateur.
+   - « Rester connecté » (17/12/2026, Ilian : « il puisse cocher une option "rester connecter" […] sans avoir a mettre son mot de
+     passe a chaque fois ») : voir « la connexion » plus bas. Le mot de passe n'est jamais gardé.
    - Mot de passe oublié : Ilian remet un mot de passe provisoire dans Supabase (Users > le compte > Reset password ou
      « Update user ») et retire mdp_change des métadonnées (voir À lire.md). */
 (function () {
@@ -34,7 +36,7 @@
     {id: 'thomas-hocine', nom: 'Thomas Hocine', fonction: '', email: 'thomas.hocine@green-cube.fr'},
   ];
   const MIN = 8;
-  const K_SESSION = 'gc-propals-v1:session', K_ADRESSES = 'gc-propals-v1:adresses';
+  const K_SESSION = 'gc-propals-v1:session', K_ADRESSES = 'gc-propals-v1:adresses', K_ACCES = 'gct-propals-acces';   // K_ACCES : l'accès au site (assets/acces.js)
   const lireJson = (k, s) => { try { return JSON.parse(s.getItem(k)); } catch (e) { return null; } };
   const profil = id => PROFILS.find(p => p.id === id) || null;
   const prenom = p => p.nom.split(' ')[0];
@@ -82,10 +84,27 @@
     return `Le serveur des propals a refusé la demande${s ? ' (erreur ' + s + ')' : ''}. Réessayez ; si cela continue, prévenez Ilian.`;
   }
 
-  /* ---------- la connexion (gardée dans cet onglet, comme le mot de passe du site) ---------- */
-  const session = () => { try { return lireJson(K_SESSION, sessionStorage); } catch (e) { return null; } };
-  function garder(s) { try { sessionStorage.setItem(K_SESSION, JSON.stringify(s)); } catch (e) { /* rien */ } }
-  function oublier() { try { sessionStorage.removeItem(K_SESSION); } catch (e) { /* rien */ } }
+  /* ---------- la connexion ----------
+     Sans la case « Rester connecté », elle reste dans cet onglet (sessionStorage) et se perd quand on le ferme.
+     Avec la case, ce navigateur la garde (localStorage), ainsi que l'accès au site, jusqu'à « Se déconnecter ».
+     Ce qui est gardé, c'est la connexion donnée par Supabase (elle se renouvelle toute seule), jamais le mot de passe. */
+  const lireDans = nom => { try { return lireJson(K_SESSION, window[nom]); } catch (e) { return null; } };
+  const ecrireDans = (nom, s) => { try { window[nom].setItem(K_SESSION, JSON.stringify(s)); return true; } catch (e) { return false; } };
+  const retirerDe = (nom, k) => { try { window[nom].removeItem(k); } catch (e) { /* rien */ } };
+  const accesRetenu = () => { try { return !!localStorage.getItem(K_ACCES); } catch (e) { return false; } };
+  const session = () => lireDans('sessionStorage') || lireDans('localStorage');
+  // rester : la case, au moment de se connecter. Sans valeur (connexion renouvelée, mot de passe changé), on garde là où elle est déjà.
+  function garder(s, rester) {
+    const longtemps = rester === undefined ? !lireDans('sessionStorage') && !!lireDans('localStorage') : rester;
+    if (longtemps && ecrireDans('localStorage', s)) {
+      retirerDe('sessionStorage', K_SESSION);
+      try { const a = sessionStorage.getItem(K_ACCES); if (a) localStorage.setItem(K_ACCES, a); } catch (e) { /* rien */ }
+      return;
+    }
+    if (longtemps || rester === false) retirerDe('localStorage', K_SESSION);   // navigateur plein, ou case décochée : cet onglet seulement
+    ecrireDans('sessionStorage', s);
+  }
+  function oublier() { retirerDe('sessionStorage', K_SESSION); retirerDe('localStorage', K_SESSION); }
   function depuis(d, id) {
     return {profil: id, uid: d.user.id, email: d.user.email, acces: d.access_token, rafraichir: d.refresh_token,
       expire: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600),
@@ -95,18 +114,30 @@
   function actuel() { const s = session(); return s && s.uid && s.acces ? profil(s.profil) : null; }
   function signaler() { rendreBarre(); window.dispatchEvent(new CustomEvent('compte-change', {detail: actuel()})); }
   function expiree() { oublier(); signaler(); annoncer(francais(Refus('expire')), true); return Refus('expire'); }
+  // Plusieurs onglets partagent la même connexion : un seul la renouvelle à la fois, les autres reprennent le résultat.
+  async function unSeulOnglet(f) {
+    let commence = false;
+    const g = () => { commence = true; return f(); };
+    if (!navigator.locks) return g();
+    try { return await navigator.locks.request('gc-propals-session', g); }
+    catch (e) { if (commence) throw e; return g(); }
+  }
   let renouvellement = null;
   async function jeton() {
     const s = session();
     if (!s || !s.acces) throw Refus('connexion');
     if (s.expire - 60 > Date.now() / 1000) return s.acces;
-    if (!renouvellement) renouvellement = (async () => {
-      try {
-        const d = await appel('/auth/v1/token?grant_type=refresh_token', {methode: 'POST', corps: {refresh_token: s.rafraichir}});
-        const n = depuis(d, s.profil); garder(n); return n.acces;
-      } catch (e) { if (e.statut >= 400 && e.statut < 500) throw expiree(); throw e; }
-      finally { renouvellement = null; }
-    })();
+    if (!renouvellement) renouvellement = unSeulOnglet(async () => {
+      const a = session();   // relue ici : un autre onglet vient peut-être de la renouveler, ou de se déconnecter
+      if (!a || !a.acces) throw Refus('connexion');
+      if (a.expire - 60 > Date.now() / 1000) return a.acces;
+      let d;
+      try { d = await appel('/auth/v1/token?grant_type=refresh_token', {methode: 'POST', corps: {refresh_token: a.rafraichir}}); }
+      catch (e) { if (e.statut >= 400 && e.statut < 500 && e.statut !== 429) throw expiree(); throw e; }   // 429 : trop de demandes, on réessaiera
+      const n = depuis(d, a.profil), la = session();
+      if (!la || la.uid !== n.uid) throw Refus('connexion');   // déconnexion pendant l'appel : on ne reconnecte pas
+      garder(n); return n.acces;
+    }).finally(() => { renouvellement = null; });
     return renouvellement;
   }
   async function rest(chemin, o) {
@@ -115,9 +146,17 @@
   }
   function deconnecter() {
     const s = session();
-    oublier(); signaler();
+    oublier(); retirerDe('localStorage', K_ACCES);   // cet ordinateur ne retient plus rien : ni le profil, ni l'accès au site
+    signaler();
     if (s && s.acces) appel('/auth/v1/logout?scope=local', {methode: 'POST', jeton: s.acces}).catch(() => {});
   }
+
+  // Connexion ou déconnexion dans un autre onglet (avec « Rester connecté ») : celui-ci suit. Une connexion renouvelée ne change rien.
+  window.addEventListener('storage', e => {
+    if (e.key !== K_SESSION || e.storageArea === sessionStorage || lireDans('sessionStorage')) return;
+    const qui = t => { try { return JSON.parse(t).uid || null; } catch (x) { return null; } };
+    if (qui(e.oldValue) !== qui(e.newValue)) signaler();
+  });
 
   // La bibliothèque du profil connecté, et depuis le 15/12/2026 les propals que des collègues partagent avec lui
   // (table « partages », outils/supabase-partages.sql) : il peut les lire et les modifier, pas les ajouter ni les retirer.
@@ -218,7 +257,8 @@
       d.innerHTML = `<form class="cx" data-form="mdp" novalidate>${fermer}<button type="button" class="cx-retour" data-compte="retour">← Changer de profil</button>
         <h2 id="connexion-titre">${esc(p.nom)}</h2><p class="cx-sous">Tapez votre mot de passe. La première fois, c’est le mot de passe provisoire donné par Ilian.</p>
         ${champ('cx-email', 'Adresse e-mail', 'username', 'email', a, 'prenom.nom@green-cube.fr')}
-        ${champ('cx-mdp', 'Mot de passe', 'current-password')}<p class="cx-erreur" role="alert"></p>
+        ${champ('cx-mdp', 'Mot de passe', 'current-password')}
+        <label class="cx-rester"><input type="checkbox" id="cx-rester"${accesRetenu() ? ' checked' : ''}><span>Rester connecté<small>À ne pas cocher sur un ordinateur partagé.</small></span></label><p class="cx-erreur" role="alert"></p>
         <button type="submit" class="btn btn-noir cx-ok">Se connecter</button></form>`;
     } else if (nom === 'nouveau' || nom === 'changer') {
       d.innerHTML = `<form class="cx" data-form="${nom}" novalidate>${fermer}
@@ -249,13 +289,14 @@
         const email = v('cx-email').trim().toLowerCase();
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return erreur(f, 'Tapez votre adresse e-mail (prenom.nom@green-cube.fr).');
         if (!v('cx-mdp')) return erreur(f, 'Tapez votre mot de passe.');
+        choisi.rester = f.querySelector('#cx-rester').checked;
         let d;
         try { d = await entrer(email, v('cx-mdp')); }
         catch (e) { erreur(f, francais(e)); if (e.code === 'invalid_credentials' || e.code === 'invalid_grant') f.querySelector('#cx-mdp').select(); return; }
         retenirAdresse(choisi, email);
         const s = depuis(d, choisi.id);
         if (s.provisoire) { attente = s; choisi.provisoire = v('cx-mdp'); etape('nouveau'); return; }
-        garder(s); dlg.close(); signaler(); annoncer(`Bonjour ${prenom(choisi)}, vous êtes connecté.`);
+        garder(s, choisi.rester); dlg.close(); signaler(); annoncer(`Bonjour ${prenom(choisi)}, vous êtes connecté.`);
         return;
       }
       const n = v('cx-nouveau'), c = v('cx-confirme');
@@ -276,7 +317,7 @@
       try { await appel('/auth/v1/user', {methode: 'PUT', jeton: s.acces, corps: {password: n, data: {mdp_change: true}}}); }
       catch (e) { return erreur(f, francais(e)); }
       s.provisoire = false;
-      garder(s); attente = null; delete choisi.provisoire;
+      garder(s, choisi.rester); attente = null; delete choisi.provisoire;   // sans la case (mot de passe changé) : on garde comme avant
       dlg.close(); signaler(); annoncer(f.dataset.form === 'nouveau' ? `Votre mot de passe est enregistré. Bonjour ${prenom(choisi)} !` : 'Votre nouveau mot de passe est enregistré.');
     } catch (e) {
       erreur(f, 'Une erreur est survenue : ' + e.message);

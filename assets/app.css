@@ -508,6 +508,9 @@ html.export-pdf .slide .rc-per,html.export-pdf .slide .per-choix{display:none}
 .cx-champ span{display:block;margin-bottom:4px;font-family:"Sofia Sans Condensed";font-weight:700;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--gris)}
 .cx-champ input{width:100%;padding:11px 12px;border:1.5px solid var(--ligne);background:var(--blanc);font:inherit;font-size:16px;color:var(--noir)}
 .cx-champ input:focus{outline:none;border-color:var(--noir)}
+.cx-rester{display:flex;align-items:flex-start;gap:10px;font-size:14px;color:var(--noir);cursor:pointer}
+.cx-rester input{flex:none;width:18px;height:18px;margin:1px 0 0;accent-color:var(--noir);cursor:pointer}
+.cx-rester small{display:block;margin-top:2px;font-size:12.5px;color:var(--gris)}
 .cx-regle{margin:-6px 0 0;font-size:12.5px;color:var(--gris)}
 .cx-erreur{margin:0;font-size:13.5px;font-weight:600;color:var(--alerte)}
 .cx-erreur:empty{display:none}
